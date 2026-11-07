@@ -88,6 +88,8 @@ To watch webhooks arrive, run the receiver in a second terminal and add `http://
 npm run webhook:receiver
 ```
 
+A production server (`npm run build && npm run start`) refuses to start without `APP_URL` and `BETTER_AUTH_SECRET`, also on localhost; put both in `.env` first.
+
 The SQLite database and uploads live in `.data/`, OCR language data is cached in `.cache/` (both gitignored). Delete `.data/` to start over.
 
 ## Demo mode and real providers
@@ -107,10 +109,10 @@ A banner in the app says which parts are simulated.
 
 | Variable                                                                                  | Default                      | Purpose                                                                  |
 | ----------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------ |
-| `APP_URL`                                                                                 | `http://localhost:3203`      | Public URL (links in emails, Stripe redirects)                           |
+| `APP_URL`                                                                                 | `http://localhost:3203`      | Public URL (links in emails, Stripe redirects); required in production   |
 | `DATABASE_URL`                                                                            | `file:./.data/ledgerlark.db` | SQLite file ([Postgres](docs/postgres.md))                               |
 | `DATA_DIR`                                                                                | `./.data`                    | Uploads and page renders                                                 |
-| `BETTER_AUTH_SECRET`                                                                      | dev value                    | Session signing; required outside localhost                              |
+| `BETTER_AUTH_SECRET`                                                                      | dev value                    | Session signing and key derivation; required in production               |
 | `EXTRACTOR`                                                                               | `auto`                       | `auto`, `demo`, `anthropic` or `openai`                                  |
 | `ANTHROPIC_API_KEY`                                                                       |                              | Enables Claude                                                           |
 | `LLM_MODEL`                                                                               | `claude-opus-5-5`            | Use `claude-sonnet-5-5` or `claude-haiku-5-5` for lower cost and latency |
@@ -121,7 +123,7 @@ A banner in the app says which parts are simulated.
 | `FAKE_STRIPE_WEBHOOK_SECRET`                                                              | demo value                   | Signs the fake provider's events                                         |
 | `EMAIL_PROVIDER`                                                                          | `dev`                        | `dev` or `resend`                                                        |
 | `RESEND_API_KEY`, `EMAIL_FROM`                                                            |                              | Real email                                                               |
-| `DEV_MAILBOX_PUBLIC`                                                                      | `false`                      | Expose `/dev/mailbox` on a deployed site (it shows sign-in links)        |
+| `DEV_MAILBOX_PUBLIC`                                                                      | `false`                      | Expose `/dev/mailbox` on a production server (it shows sign-in links)    |
 | `MAX_UPLOAD_MB`, `MAX_PAGES_PER_DOCUMENT`                                                 | `10`, `20`                   | Upload limits                                                            |
 | `QUEUE_CONCURRENCY`, `QUEUE_POLL_MS`                                                      | `2`, `750`                   | Worker tuning                                                            |
 | `WEBHOOK_ALLOW_PRIVATE_URLS`                                                              | `true` in dev                | Allow localhost/private webhook targets                                  |

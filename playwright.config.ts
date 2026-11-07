@@ -6,6 +6,9 @@ const baseURL = `http://localhost:${port}`;
 /** The app runs as a production build against its own SQLite file, in demo mode. */
 export const serverEnv = {
   APP_URL: baseURL,
+  // `next start` is a production server: it needs a real secret, and the dev mailbox only opens on purpose.
+  BETTER_AUTH_SECRET: "e2e-only-secret-not-used-anywhere-else-2026",
+  DEV_MAILBOX_PUBLIC: "true",
   DATABASE_URL: "file:./.data/e2e/ledgerlark.db",
   DATA_DIR: "./.data/e2e",
   EXTRACTOR: "demo",
