@@ -10,14 +10,15 @@ import { clientAddress, type ThrottledAuthAction, throttleAuth, tooManyAttempts 
 import { slugify } from "@/server/auth/workspace";
 import { db } from "@/server/db";
 import { member, organization } from "@/server/db/schema";
+import { env } from "@/server/env";
+import { safeRedirectPath } from "@/server/http";
 
 export type AuthFormState = { error?: string; email?: string } | undefined;
 
 const email = z.email("Enter a valid email address.").transform((v) => v.trim().toLowerCase());
 
 function safeNext(value: FormDataEntryValue | null): string {
-  const next = typeof value === "string" ? value : "";
-  return next.startsWith("/") && !next.startsWith("//") ? next : "/app";
+  return safeRedirectPath(value, env().appUrl);
 }
 
 /** An error message when this attempt is over the limit, otherwise null. */
