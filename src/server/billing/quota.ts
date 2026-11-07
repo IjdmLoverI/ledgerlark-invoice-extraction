@@ -6,6 +6,8 @@ import { newId } from "@/server/security/ids";
 
 /** Statuses that keep paid features on. past_due gets the grace period Stripe's dunning gives. */
 const ENTITLED = new Set(["active", "trialing", "past_due"]);
+/** Stripe retries webhooks for three days; a period that ended longer ago than that was not renewed. */
+const RENEWAL_GRACE_MS = 3 * 24 * 60 * 60_000;
 
 export class QuotaExceededError extends Error {
   constructor(
@@ -26,8 +28,9 @@ export async function getSubscription(organizationId: string): Promise<Subscript
   return row ?? null;
 }
 
-export function effectivePlan(sub: SubscriptionState | null): PlanId {
+export function effectivePlan(sub: SubscriptionState | null, now = new Date()): PlanId {
   if (!sub || !ENTITLED.has(sub.status)) return "free";
+  if (sub.currentPeriodEnd && sub.currentPeriodEnd.getTime() + RENEWAL_GRACE_MS < now.getTime()) return "free";
   return sub.plan;
 }
 
@@ -66,7 +69,7 @@ async function pagesUsed(organizationId: string, start: Date, end: Date): Promis
 
 export async function getUsage(organizationId: string, now = new Date()): Promise<Usage> {
   const sub = await getSubscription(organizationId);
-  const plan = effectivePlan(sub);
+  const plan = effectivePlan(sub, now);
   const { start, end } = usagePeriod(sub, now);
   const used = await pagesUsed(organizationId, start, end);
   const limit = PLANS[plan].pagesPerMonth;

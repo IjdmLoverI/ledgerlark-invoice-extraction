@@ -85,4 +85,23 @@ describe("quota", () => {
     expect(effectivePlan(null)).toBe("free");
     expect(usagePeriod({ ...base, status: "canceled" }, NOW).start.toISOString()).toBe("2026-11-01T00:00:00.000Z");
   });
+
+  it("lapses to free when a paid period ended days ago without a renewal event", () => {
+    const sub = {
+      organizationId: "o",
+      plan: "pro" as const,
+      status: "active" as const,
+      provider: "stripe" as const,
+      customerId: "cus",
+      subscriptionId: "sub",
+      priceId: "price",
+      currentPeriodStart: new Date("2026-09-01T00:00:00Z"),
+      currentPeriodEnd: new Date("2026-10-01T00:00:00Z"),
+      cancelAtPeriodEnd: false,
+      lastEventAt: null,
+      updatedAt: NOW,
+    };
+    expect(effectivePlan(sub, new Date("2026-10-02T00:00:00Z"))).toBe("pro");
+    expect(effectivePlan(sub, NOW)).toBe("free");
+  });
 });
