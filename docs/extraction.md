@@ -61,7 +61,7 @@ Arithmetic that checks out also raises the extractor's confidence in the numbers
 
 ## 5. Queue (`src/server/queue/queue.ts`)
 
-A small durable queue in the `jobs` table: atomic claim (`UPDATE … WHERE id IN (SELECT … LIMIT 1) RETURNING`), priority (Business workspaces first), exponential backoff, a permanent-error escape hatch, crash recovery for jobs stuck in `running`, and `drainQueue()` for tests and scripts. The worker starts from `src/instrumentation.ts` when the Node server boots.
+A small durable queue in the `jobs` table: atomic claim (`UPDATE … WHERE id IN (SELECT … LIMIT 1) RETURNING`), priority (Business workspaces first), exponential backoff, a permanent-error escape hatch, crash recovery, and `drainQueue()` for tests and scripts. With one in-process worker, every job still marked `running` when the server boots belonged to the previous process, so boot takes all of them back; a sweep every minute also takes back locks older than 10 minutes that no job of the current process holds (for setups with several processes). A recovered job that was on its last attempt fails instead of running again, so an input that crashes the process cannot crash it on every boot, and Reprocess restarts a document whose job is gone. The worker starts from `src/instrumentation.ts` when the Node server boots.
 
 ## Accuracy
 

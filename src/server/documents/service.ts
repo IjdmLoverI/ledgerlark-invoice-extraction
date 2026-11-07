@@ -6,7 +6,7 @@ import { getUsage, releasePages, reservePages } from "@/server/billing/quota";
 import { db } from "@/server/db";
 import { type DocumentStatus, documentLayouts, documents } from "@/server/db/schema";
 import { inspectUpload } from "@/server/pipeline/intake";
-import { enqueue } from "@/server/queue/queue";
+import { enqueue, liveJobs } from "@/server/queue/queue";
 import { newId } from "@/server/security/ids";
 import { documentPrefix, putObject, removePrefix } from "@/server/storage";
 import { emitEvent } from "@/server/webhooks/service";
@@ -205,7 +205,13 @@ export async function reopenDocument(organizationId: string, id: string): Promis
 /** Runs extraction again (for example after switching extractor). Does not charge pages twice. */
 export async function reprocessDocument(organizationId: string, id: string): Promise<void> {
   const doc = await getDocument(organizationId, id);
-  if (doc.status === "queued" || doc.status === "processing") return;
+  // Still in the queue: nothing to do. In progress without a job: the job was lost, so start over.
+  if (
+    (doc.status === "queued" || doc.status === "processing") &&
+    (await liveJobs(PROCESS_JOB, "documentId", doc.id)).length > 0
+  ) {
+    return;
+  }
   await db()
     .update(documents)
     .set({ status: "queued", error: null, approvedAt: null, approvedById: null, updatedAt: new Date() })

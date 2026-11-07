@@ -73,17 +73,27 @@ export async function processDocument(documentId: string, attempt = 1, maxAttemp
   }
 }
 
-async function markFailed(documentId: string) {
+async function markFailed(documentId: string, error: Error) {
   const doc = await loadDocument(documentId);
   if (!doc) return;
+  let current = doc;
+  // A job given up after its worker died never reached processDocument's own error handling.
+  if (doc.status === "queued" || doc.status === "processing") {
+    const [updated] = await db()
+      .update(documents)
+      .set({ status: "failed", error: error.message, updatedAt: new Date() })
+      .where(eq(documents.id, doc.id))
+      .returning();
+    if (updated) current = updated;
+  }
   await releasePages(doc.id);
-  await emitEvent(doc.organizationId, "document.failed", { document: toApiDocument(doc) });
+  await emitEvent(doc.organizationId, "document.failed", { document: toApiDocument(current) });
 }
 
 export function registerDocumentJobs() {
   defineJob<{ documentId: string }>(PROCESS_JOB, {
     backoffMs: (attempt) => 3_000 * 3 ** (attempt - 1),
     run: ({ documentId }, ctx) => processDocument(documentId, ctx.attempt, ctx.maxAttempts),
-    onFailed: ({ documentId }) => markFailed(documentId),
+    onFailed: ({ documentId }, error) => markFailed(documentId, error),
   });
 }
