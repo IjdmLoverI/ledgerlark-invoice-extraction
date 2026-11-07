@@ -200,7 +200,7 @@ function parseItemRow(line: Line, columns: ColumnMap | null): ParsedItem | null 
   if (amount === null) return null;
 
   const numeric: { value: number; segment: Segment }[] = [];
-  let receiptQty: { qty: number; unit: number } | null = null;
+  let receiptQty: { qty: number; unit: number; qtyText: string; unitText: string } | null = null;
   let descEnd = segments.length - 1;
   for (let i = segments.length - 2; i >= 0; i--) {
     const s = segments[i]!;
@@ -215,7 +215,7 @@ function parseItemRow(line: Line, columns: ColumnMap | null): ParsedItem | null 
       const qty = parseNumber(rq[1]!);
       const unit = parseNumber(rq[2]!);
       if (qty !== null && unit !== null) {
-        receiptQty = { qty, unit };
+        receiptQty = { qty, unit, qtyText: rq[1]!, unitText: rq[2]! };
         descEnd = i;
         continue;
       }
@@ -233,22 +233,25 @@ function parseItemRow(line: Line, columns: ColumnMap | null): ParsedItem | null 
 
   let quantity: number | null = null;
   let unitPrice: number | null = null;
+  // The printed tokens, for re-reading an ambiguous "1.459" below.
+  let qtyText: string | null = null;
+  let unitText: string | null = null;
   if (receiptQty) {
-    quantity = receiptQty.qty;
-    unitPrice = receiptQty.unit;
+    ({ qty: quantity, unit: unitPrice, qtyText, unitText } = receiptQty);
   } else if (numeric.length > 0 && columns) {
     const right = (s: Segment) => s.bbox.x + s.bbox.w;
     for (const { value, segment } of numeric) {
       const r = right(segment);
       const dQty = columns.qty !== undefined ? Math.abs(r - columns.qty) : Infinity;
       const dPrice = columns.price !== undefined ? Math.abs(r - columns.price) : Infinity;
-      if (dQty < dPrice) quantity = value;
-      else unitPrice = value;
+      if (dQty < dPrice) [quantity, qtyText] = [value, segment.text];
+      else [unitPrice, unitText] = [value, segment.text];
     }
   } else if (numeric.length === 2) {
     [quantity, unitPrice] = [numeric[0]!.value, numeric[1]!.value];
+    [qtyText, unitText] = [numeric[0]!.segment.text, numeric[1]!.segment.text];
   } else if (numeric.length === 1) {
-    quantity = numeric[0]!.value;
+    [quantity, qtyText] = [numeric[0]!.value, numeric[0]!.segment.text];
   }
   if (quantity === null && unitPrice === null) {
     quantity = 1;
@@ -259,8 +262,24 @@ function parseItemRow(line: Line, columns: ColumnMap | null): ParsedItem | null 
     quantity = Math.round((amount / unitPrice) * 100) / 100;
   }
 
-  let consistent =
-    quantity !== null && unitPrice !== null && Math.abs(toCents(quantity * unitPrice) - toCents(amount)) <= 1;
+  const matches = (q: number, u: number) => Math.abs(toCents(q * u) - toCents(amount)) <= 1;
+  let consistent = quantity !== null && unitPrice !== null && matches(quantity, unitPrice);
+  // "1.459" reads as one thousand four hundred and fifty-nine unless the line's arithmetic says
+  // it is a three-decimal price or quantity (fuel per litre, per-word rates).
+  if (!consistent && quantity !== null && unitText) {
+    const reread = parseNumber(unitText, { ambiguous: "decimal" });
+    if (reread !== null && reread !== unitPrice && matches(quantity, reread)) {
+      unitPrice = reread;
+      consistent = true;
+    }
+  }
+  if (!consistent && unitPrice !== null && qtyText) {
+    const reread = parseNumber(qtyText, { ambiguous: "decimal" });
+    if (reread !== null && reread !== quantity && matches(reread, unitPrice)) {
+      quantity = reread;
+      consistent = true;
+    }
+  }
   // OCR drops small decimal points ("5.5" read as "55"); the line's own arithmetic tells which.
   if (!consistent && quantity !== null && unitPrice) {
     const implied = Math.round((amount / unitPrice) * 1000) / 1000;

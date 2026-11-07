@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatIban, isPlausibleVatId, isValidIban } from "@/lib/identifiers";
-import { parseAmount, sumMoney, toCents } from "@/lib/money";
+import { parseAmount, parseDecimal, sumMoney, toCents } from "@/lib/money";
 import { makeIban } from "../../scripts/samples/specs";
 
 describe("parseAmount", () => {
@@ -22,6 +22,29 @@ describe("parseAmount", () => {
 
   it("returns null without digits", () => {
     expect(parseAmount("n/a")).toBeNull();
+  });
+});
+
+describe("parseDecimal", () => {
+  it.each([
+    ["0.125", 0.125],
+    ["-0.125", -0.125],
+    ["0,125", 0.125],
+    ["1,234.567", 1234.567],
+    ["1.234,567", 1234.567],
+    ["1459.125", 1459.125],
+    ["12.3456", 12.3456],
+    ["1,234,567", 1234567],
+    ["4,200", 4200],
+    ["1.459", 1459],
+  ])("%s → %d", (input, expected) => {
+    expect(parseDecimal(input)).toBe(expected);
+  });
+
+  it("lets the caller decide a lone separator followed by three digits", () => {
+    expect(parseDecimal("1.459", { ambiguous: "decimal" })).toBe(1.459);
+    expect(parseDecimal("4,200", { ambiguous: "reject" })).toBeNaN();
+    expect(parseDecimal("0.125", { ambiguous: "reject" })).toBe(0.125);
   });
 });
 

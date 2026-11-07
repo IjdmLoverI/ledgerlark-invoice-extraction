@@ -66,6 +66,16 @@ describe("locateValue", () => {
     expect(locateValue(layout, [1], 1354.93)?.bbox.x).toBeCloseTo(0.8);
   });
 
+  it("finds a three-decimal value whichever way its separator is read", () => {
+    const fuel: DocumentLayout = {
+      source: "pdf-text",
+      pages,
+      lines: buildLines([t("Diesel", 0.05, 0.3), t("1.459", 0.5, 0.3), t("0.125", 0.7, 0.3)], pages),
+    };
+    expect(locateValue(fuel, [0], 1.459)?.bbox.x).toBeCloseTo(0.5);
+    expect(locateValue(fuel, [0], 0.125)?.bbox.x).toBeCloseTo(0.7);
+  });
+
   it("searches the whole document when the citation is missing or wrong", () => {
     expect(locateValue(layout, [], 1354.93)?.bbox.y).toBeCloseTo(0.6);
     expect(locateValue(layout, [99], "KL-48213")?.page).toBe(0);

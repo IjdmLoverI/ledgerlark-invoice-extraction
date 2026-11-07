@@ -56,6 +56,10 @@ const targetId = (t: NonNullable<ActiveTarget>) =>
   t.kind === "field" ? `field-${t.key}` : `line-${t.key}-description`;
 const boxId = (t: NonNullable<ActiveTarget>) => (t.kind === "field" ? t.key : `line:${t.key}`);
 
+function numberProblem(fields: string[]): string {
+  return `Fix the number in: ${fields.join(", ")}. Use one decimal mark, e.g. 1234.50 or 1234,50.`;
+}
+
 function isTypingTarget(el: EventTarget | null): boolean {
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
 }
@@ -151,7 +155,7 @@ export function ReviewWorkspace({ documentId, status, data, extraction, pages, n
   const save = useCallback(() => {
     if (readOnly) return;
     if (badNumbers.length) {
-      setMessage({ tone: "bad", text: `Fix the number in: ${badNumbers.join(", ")}.` });
+      setMessage({ tone: "bad", text: numberProblem(badNumbers) });
       return;
     }
     startTransition(async () => {
@@ -164,7 +168,7 @@ export function ReviewWorkspace({ documentId, status, data, extraction, pages, n
   const approve = useCallback(() => {
     if (readOnly) return;
     if (badNumbers.length) {
-      setMessage({ tone: "bad", text: `Fix the number in: ${badNumbers.join(", ")}.` });
+      setMessage({ tone: "bad", text: numberProblem(badNumbers) });
       return;
     }
     startTransition(async () => {

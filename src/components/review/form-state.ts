@@ -1,4 +1,5 @@
 import type { DocumentType, ExtractedLineItem, FieldKey, FieldSource, InvoiceData } from "@/lib/invoice";
+import { parseDecimal } from "@/lib/money";
 
 /** The review form keeps raw strings so half-typed numbers are not lost; it converts on validate and submit. */
 export type FormLine = {
@@ -62,11 +63,36 @@ export function toFormValues(data: InvoiceData, extractedLines: ExtractedLineIte
   };
 }
 
-/** "1,234.50" or "1234.5" to a number; empty to null; anything else to NaN so validation can flag it. */
+/**
+ * Digit groups with consistent separators: "1234.5", "1,234.50", "1.354,93", "1 234,56".
+ * Refuses "1.2.3" and letters, which a lenient parser would quietly turn into some number.
+ */
+function wellFormed(text: string): boolean {
+  const parts = text.replace(/^-/, "").split(/([.,' ])/);
+  const groups = parts.filter((_, i) => i % 2 === 0);
+  const marks = parts.filter((_, i) => i % 2 === 1);
+  if (groups.some((g) => !/^\d+$/.test(g))) return false;
+  if (marks.length === 0) return true;
+  const lastMark = marks.at(-1)!;
+  const hasDecimal =
+    (lastMark === "." || lastMark === ",") && (marks.length === 1 || !marks.slice(0, -1).includes(lastMark));
+  const grouping = hasDecimal ? marks.slice(0, -1) : marks;
+  const grouped = hasDecimal ? groups.slice(0, -1) : groups;
+  if (grouping.length === 0) return true;
+  if (new Set(grouping).size > 1) return false;
+  return grouped[0]!.length <= 3 && grouped.slice(1).every((g) => g.length === 3);
+}
+
+/**
+ * A number a reviewer typed, with either decimal mark: "12,50" and "12.50" are both 12.5.
+ * Empty is null. Malformed input, and "1,250" or "1.250" (thousands in one convention,
+ * a decimal in the other), are NaN so validation asks the reviewer to write it unambiguously.
+ */
 export function parseNumberInput(value: string): number | null {
-  const trimmed = value.trim().replace(/[\s,']/g, "");
+  const trimmed = value.trim().replace(/^[−–]/, "-");
   if (!trimmed) return null;
-  return /^-?\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  if (!wellFormed(trimmed)) return Number.NaN;
+  return parseDecimal(trimmed, { ambiguous: "reject" }) ?? Number.NaN;
 }
 
 const text = (value: string) => (value.trim() ? value.trim() : null);
