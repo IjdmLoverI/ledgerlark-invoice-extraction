@@ -13,7 +13,8 @@ test("capture product screenshots", async ({ page, request }) => {
   await page.goto("/pricing");
   await shot(page, "pricing");
 
-  // The screenshot run starts from an empty database, so a fixed address is fine.
+  // playwright.screenshots.config.ts empties its own data directory before the server starts,
+  // so this fixed address is new on every run.
   await signUp(page, { name: "Dana Ortiz", company: "Harbor & Vale Architects", email: "dana@harborvale.test" });
   await page.getByRole("button", { name: "Load sample documents" }).click();
   await expect(page).toHaveURL(/\/app\/documents/);

@@ -138,7 +138,7 @@ npm test                 # Vitest: unit + integration
 npm run accuracy         # field-level accuracy of the extractor on samples/
 npx playwright install chromium   # once, or set PW_CHANNEL=chrome to use installed Chrome
 npm run e2e              # builds, starts the app and the webhook receiver, runs Playwright
-npm run screenshots      # regenerates docs/screenshots
+npm run screenshots      # regenerates docs/screenshots from an empty .data/screenshots
 ```
 
 - **Unit:** validation, money and identifier parsing, layout and value location, the demo extractor on every sample (accuracy floor), quota, webhook signing, API-key hashing and rate limiting, Stripe event handling (signatures, idempotency, ordering, the fake provider), the Claude and OpenAI extractors with the network mocked, exports (CSV injection, XLSX), the queue, the URL policy, and SQLite/Postgres schema parity.

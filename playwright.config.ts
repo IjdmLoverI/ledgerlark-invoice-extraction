@@ -19,20 +19,24 @@ export const serverEnv = {
   QUEUE_POLL_MS: "300",
 };
 
+export const startCommand = process.env.E2E_SKIP_BUILD ? "npm run start" : "npm run build && npm run start";
+
+export const webhookReceiver = {
+  command: "npm run webhook:receiver",
+  url: "http://localhost:3213/health",
+  reuseExistingServer: !process.env.CI,
+  timeout: 60_000,
+};
+
 export const webServers = [
   {
-    command: process.env.E2E_SKIP_BUILD ? "npm run start" : "npm run build && npm run start",
+    command: startCommand,
     url: baseURL,
     env: serverEnv,
     reuseExistingServer: !process.env.CI,
     timeout: 300_000,
   },
-  {
-    command: "npm run webhook:receiver",
-    url: "http://localhost:3213/health",
-    reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
-  },
+  webhookReceiver,
 ];
 
 export default defineConfig({
