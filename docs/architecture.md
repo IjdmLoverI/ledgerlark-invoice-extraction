@@ -75,5 +75,6 @@ Every row that belongs to a customer carries `organization_id`, and every servic
 - API keys: 238 bits of randomness, stored as HMAC-SHA256 with a server-side pepper, scoped, revocable, rate limited per key.
 - Webhook secrets are encrypted at rest (AES-256-GCM) because they must be read back to sign. Webhook URLs are checked against private and loopback ranges at save time and again after DNS resolution at delivery time (allowed in local development).
 - Stripe events are signature-verified on the raw body, deduplicated by event id and ordered by `created`.
+- Sign-in, magic-link and sign-up forms post to server actions that call Better Auth in-process, which bypasses its HTTP rate limiter, so the actions throttle per client address (the last `X-Forwarded-For` hop, so run behind a proxy that sets it) and per email address. Buckets live in memory; use a shared store when running several instances.
 - Cookie-authenticated POST routes check `Origin`; server actions get Next's built-in origin check. CSV exports defuse formula injection.
 - Document text is passed to the LLM as data inside `<document>` tags with an instruction to ignore embedded instructions; output is schema-constrained.

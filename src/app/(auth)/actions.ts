@@ -6,6 +6,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/server/auth/auth";
+import { clientAddress, type ThrottledAuthAction, throttleAuth, tooManyAttempts } from "@/server/auth/throttle";
 import { slugify } from "@/server/auth/workspace";
 import { db } from "@/server/db";
 import { member, organization } from "@/server/db/schema";
@@ -17,6 +18,12 @@ const email = z.email("Enter a valid email address.").transform((v) => v.trim().
 function safeNext(value: FormDataEntryValue | null): string {
   const next = typeof value === "string" ? value : "";
   return next.startsWith("/") && !next.startsWith("//") ? next : "/app";
+}
+
+/** An error message when this attempt is over the limit, otherwise null. */
+async function throttled(action: ThrottledAuthAction, email?: string): Promise<string | null> {
+  const wait = throttleAuth(action, { address: clientAddress(await headers()), email });
+  return wait > 0 ? tooManyAttempts(wait) : null;
 }
 
 function messageOf(error: unknown): string {
@@ -35,6 +42,8 @@ export async function signUpAction(_prev: AuthFormState, form: FormData): Promis
   const parsed = SignUp.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message, email: String(form.get("email") ?? "") };
   const { name, company, email: address, password } = parsed.data;
+  const limited = await throttled("sign-up");
+  if (limited) return { error: limited, email: address };
 
   let userId: string;
   try {
@@ -66,6 +75,8 @@ const SignIn = z.object({ email, password: z.string().min(1, "Enter your passwor
 export async function signInAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
   const parsed = SignIn.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message, email: String(form.get("email") ?? "") };
+  const limited = await throttled("sign-in", parsed.data.email);
+  if (limited) return { error: limited, email: parsed.data.email };
   try {
     await auth().api.signInEmail({ body: parsed.data, headers: await headers() });
   } catch (error) {
@@ -77,6 +88,8 @@ export async function signInAction(_prev: AuthFormState, form: FormData): Promis
 export async function magicLinkAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
   const parsed = email.safeParse(form.get("email"));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message, email: String(form.get("email") ?? "") };
+  const limited = await throttled("magic-link", parsed.data);
+  if (limited) return { error: limited, email: parsed.data };
   try {
     await auth().api.signInMagicLink({
       body: { email: parsed.data, callbackURL: safeNext(form.get("next")) },

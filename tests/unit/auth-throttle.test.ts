@@ -1,0 +1,63 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resetRateLimits } from "@/server/api/rate-limit";
+import { clientAddress, throttleAuth } from "@/server/auth/throttle";
+import { resetEnv } from "@/server/env";
+
+let previous: string | undefined;
+
+beforeEach(() => {
+  previous = process.env.AUTH_RATE_LIMIT;
+  process.env.AUTH_RATE_LIMIT = "on";
+  resetEnv();
+  resetRateLimits();
+});
+
+afterEach(() => {
+  if (previous === undefined) delete process.env.AUTH_RATE_LIMIT;
+  else process.env.AUTH_RATE_LIMIT = previous;
+  resetEnv();
+  resetRateLimits();
+});
+
+const NOW = 1_800_000_000_000;
+
+describe("auth server action throttling", () => {
+  it("stops password guessing against one account even when the client rotates addresses", () => {
+    const results = Array.from({ length: 6 }, (_, i) =>
+      throttleAuth("sign-in", { address: `203.0.113.${i}`, email: "cfo@target.example" }, NOW),
+    );
+    expect(results.slice(0, 5)).toEqual([0, 0, 0, 0, 0]);
+    expect(results[5]).toBeGreaterThan(0);
+    // Another account from the same addresses is unaffected.
+    expect(throttleAuth("sign-in", { address: "203.0.113.9", email: "ap@target.example" }, NOW)).toBe(0);
+  });
+
+  it("caps magic-link emails per inbox and recovers after the window", () => {
+    const send = (at: number) =>
+      throttleAuth("magic-link", { address: "198.51.100.7", email: "victim@corp.example" }, at);
+    expect([send(NOW), send(NOW), send(NOW)]).toEqual([0, 0, 0]);
+    expect(send(NOW)).toBeGreaterThan(0);
+    expect(send(NOW + 600_000)).toBe(0);
+  });
+
+  it("limits sign-ups per client address", () => {
+    const results = Array.from({ length: 6 }, (_, i) =>
+      throttleAuth("sign-up", { address: "192.0.2.1", email: `new${i}@example.test` }, NOW),
+    );
+    expect(results.filter((wait) => wait > 0)).toHaveLength(1);
+  });
+
+  it("is off when AUTH_RATE_LIMIT is off", () => {
+    process.env.AUTH_RATE_LIMIT = "off";
+    resetEnv();
+    for (let i = 0; i < 20; i++) {
+      expect(throttleAuth("sign-in", { address: "192.0.2.1", email: "a@example.test" }, NOW)).toBe(0);
+    }
+  });
+
+  it("keys by the hop the nearest proxy added", () => {
+    expect(clientAddress(new Headers({ "x-forwarded-for": "10.0.0.1, 203.0.113.5" }))).toBe("203.0.113.5");
+    expect(clientAddress(new Headers({ "x-real-ip": "203.0.113.6" }))).toBe("203.0.113.6");
+    expect(clientAddress(new Headers())).toBe("unknown");
+  });
+});
