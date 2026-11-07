@@ -1,0 +1,10 @@
+.next
+node_modules
+.data
+.cache
+drizzle
+drizzle-pg
+samples
+playwright-report
+test-results
+package-lock.json
