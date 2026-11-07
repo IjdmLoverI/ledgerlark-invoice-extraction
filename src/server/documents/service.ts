@@ -31,6 +31,28 @@ export class InvalidReviewError extends Error {}
 
 export class ReprocessLimitError extends Error {}
 
+export class InvalidCursorError extends Error {
+  constructor() {
+    super("The cursor is not valid. Request the first page again without it.");
+  }
+}
+
+/**
+ * Cursors carry the last row's position (created time and id) rather than just its id, so a
+ * page still continues in the right place after that row was deleted.
+ */
+function encodeCursor(row: { createdAt: Date; id: string }): string {
+  return Buffer.from(`${row.createdAt.getTime()}:${row.id}`).toString("base64url");
+}
+
+function decodeCursor(cursor: string): { createdAt: Date; id: string } {
+  const match = Buffer.from(cursor, "base64url")
+    .toString("utf8")
+    .match(/^(\d{1,15}):([\w-]{1,100})$/);
+  if (!match) throw new InvalidCursorError();
+  return { createdAt: new Date(Number(match[1])), id: match[2]! };
+}
+
 export type CreateDocumentInput = {
   organizationId: string;
   filename: string;
@@ -103,7 +125,7 @@ export type ListOptions = {
   status?: DocumentStatus | "all" | "in_progress";
   query?: string;
   limit?: number;
-  /** Id of the last document on the previous page. */
+  /** `nextCursor` of the previous page. */
   cursor?: string | null;
 };
 
@@ -119,18 +141,13 @@ export async function listDocuments(
     conditions.push(or(like(documents.filename, q), sql`${documents.data} LIKE ${q}`)!);
   }
   if (cursor) {
-    const [anchor] = await db()
-      .select({ createdAt: documents.createdAt, id: documents.id })
-      .from(documents)
-      .where(and(eq(documents.id, cursor), eq(documents.organizationId, organizationId)));
-    if (anchor) {
-      conditions.push(
-        or(
-          lt(documents.createdAt, anchor.createdAt),
-          and(eq(documents.createdAt, anchor.createdAt), lt(documents.id, anchor.id)),
-        )!,
-      );
-    }
+    const anchor = decodeCursor(cursor);
+    conditions.push(
+      or(
+        lt(documents.createdAt, anchor.createdAt),
+        and(eq(documents.createdAt, anchor.createdAt), lt(documents.id, anchor.id)),
+      )!,
+    );
   }
   const rows = await db()
     .select()
@@ -140,7 +157,7 @@ export async function listDocuments(
     .limit(limit + 1);
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit);
-  return { rows: page, hasMore, nextCursor: hasMore ? page[page.length - 1]!.id : null };
+  return { rows: page, hasMore, nextCursor: hasMore ? encodeCursor(page[page.length - 1]!) : null };
 }
 
 export async function getDocumentsByIds(organizationId: string, ids: string[]): Promise<DocumentRow[]> {

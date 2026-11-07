@@ -5,7 +5,7 @@ import { apiError } from "@/server/api/errors";
 import { toApiDocument } from "@/server/api/serialize";
 import { parseMetadata, uploadErrorResponse } from "@/server/api/upload";
 import { DOCUMENT_STATUSES, type DocumentStatus } from "@/server/db/schema";
-import { createDocument, listDocuments } from "@/server/documents/service";
+import { createDocument, InvalidCursorError, listDocuments } from "@/server/documents/service";
 import { env } from "@/server/env";
 
 export async function POST(request: Request) {
@@ -57,11 +57,17 @@ export async function GET(request: Request) {
   if (statusParam && !(DOCUMENT_STATUSES as readonly string[]).includes(statusParam)) {
     return apiError(400, "invalid_status", `status must be one of ${DOCUMENT_STATUSES.join(", ")}.`);
   }
-  const page = await listDocuments(auth.principal.organizationId, {
-    limit,
-    cursor: params.get("cursor"),
-    status: (statusParam as DocumentStatus | null) ?? "all",
-  });
+  let page: Awaited<ReturnType<typeof listDocuments>>;
+  try {
+    page = await listDocuments(auth.principal.organizationId, {
+      limit,
+      cursor: params.get("cursor"),
+      status: (statusParam as DocumentStatus | null) ?? "all",
+    });
+  } catch (error) {
+    if (error instanceof InvalidCursorError) return apiError(400, "invalid_cursor", error.message);
+    throw error;
+  }
   return NextResponse.json({
     object: "list",
     data: page.rows.map(toApiDocument),
