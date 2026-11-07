@@ -35,13 +35,39 @@ async function open(bytes: Uint8Array) {
   }).promise;
 }
 
-export async function countPdfPages(bytes: Uint8Array): Promise<number> {
+/** PDF's own maximum page size: 200 inches. A bigger MediaBox is a trap for the renderer, not a document. */
+export const MAX_PAGE_SIDE_POINTS = 14_400;
+/** Pixels in one rendered page, and the longest canvas side, whatever the page's shape. */
+export const MAX_RENDER_PIXELS = 25_000_000;
+export const MAX_CANVAS_SIDE = 16_384;
+
+/** Page count and the largest page side in points; page sizes are read only when `maxPages` allows. */
+export async function inspectPdf(bytes: Uint8Array, maxPages: number): Promise<{ pages: number; largestSide: number }> {
   const doc = await open(bytes);
   try {
-    return doc.numPages;
+    let largestSide = 0;
+    if (doc.numPages <= maxPages) {
+      for (let n = 1; n <= doc.numPages; n++) {
+        const page = await doc.getPage(n);
+        const { width, height } = page.getViewport({ scale: 1 });
+        largestSide = Math.max(largestSide, width, height);
+        page.cleanup();
+      }
+    }
+    return { pages: doc.numPages, largestSide };
   } finally {
     await doc.loadingTask.destroy();
   }
+}
+
+/** The render scale for a page: aims at `targetWidth`, but never past the pixel and side budgets. */
+export function renderScale(width: number, height: number, targetWidth: number): number {
+  return Math.min(
+    4,
+    targetWidth / width,
+    Math.sqrt(MAX_RENDER_PIXELS / (width * height)),
+    MAX_CANVAS_SIDE / Math.max(width, height),
+  );
 }
 
 /** Text layer with positions. Empty (or nearly) for scanned PDFs. */
@@ -92,7 +118,7 @@ export async function renderPdfPages(
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
       const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: Math.min(4, targetWidth / base.width) });
+      const viewport = page.getViewport({ scale: renderScale(base.width, base.height, targetWidth) });
       const width = Math.ceil(viewport.width);
       const height = Math.ceil(viewport.height);
       // In Node the factory hands out @napi-rs/canvas objects; pdf.js types them as DOM canvases.
