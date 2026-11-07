@@ -123,6 +123,16 @@ describe("Anthropic extractor", () => {
     ).rejects.toBeInstanceOf(PermanentExtractionError);
   });
 
+  it("treats an answer cut off at max_tokens as permanent instead of paying for the same cut-off again", async () => {
+    const mockFetch = vi.fn(async () => jsonResponse(anthropicMessage('{"document_type":"inv', "max_tokens")));
+    const client = new Anthropic({ apiKey: "test-key", fetch: mockFetch, maxRetries: 0 });
+    const error = await createAnthropicExtractor({ model: "claude-opus-5-5", effort: "medium", client })
+      .extract(layout)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PermanentExtractionError);
+    expect(String(error)).not.toMatch(/retrying/);
+  });
+
   it("treats authentication errors as permanent and server errors as retryable", async () => {
     const unauthorized = vi.fn(
       async () =>
@@ -185,5 +195,24 @@ describe("OpenAI extractor", () => {
     expect(body.text.format).toMatchObject({ type: "json_schema", name: "invoice_extraction", strict: true });
     expect(out.fields.vendorName.value).toBe("Moorfield Print Co.");
     expect(out.fields.total.value).toBe(1012.8);
+  });
+
+  it("treats a response stopped by the output token limit as permanent", async () => {
+    const mockFetch = vi.fn<typeof globalThis.fetch>(async () =>
+      jsonResponse({
+        id: "resp_cut",
+        object: "response",
+        created_at: 1_790_000_000,
+        status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+        model: "gpt-5.5",
+        output: [],
+        usage: { input_tokens: 100, output_tokens: 50, total_tokens: 150 },
+      }),
+    );
+    const client = new OpenAI({ apiKey: "test-key", fetch: mockFetch, maxRetries: 0 });
+    await expect(createOpenAIExtractor({ model: "gpt-5.5", client }).extract(layout)).rejects.toBeInstanceOf(
+      PermanentExtractionError,
+    );
   });
 });
