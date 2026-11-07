@@ -35,7 +35,7 @@ sequenceDiagram
 ## Demo mode (`BILLING_PROVIDER=fake`)
 
 - **Checkout** opens `/billing/fake-checkout/<id>`, a clearly labelled stand-in for Stripe Checkout that asks for no payment details.
-- Confirming builds Stripe-shaped `checkout.session.completed` and `customer.subscription.created` events, signs them with `Stripe.webhooks.generateTestHeaderString` and `FAKE_STRIPE_WEBHOOK_SECRET`, and passes them to the same `receiveBillingWebhook()` the real `/api/billing/webhook` route uses. Signature verification is not skipped.
+- Confirming builds Stripe-shaped `checkout.session.completed` and `customer.subscription.created` events, signs them with `Stripe.webhooks.generateTestHeaderString` and a per-deployment key derived from `BETTER_AUTH_SECRET`, and passes them in-process to the same `receiveBillingWebhook()` the real `/api/billing/webhook` route uses. Signature verification is not skipped. In this mode the public route answers 404, so nobody outside the server can post billing events.
 - **Customer Portal** opens `/billing/fake-portal`, where you can switch plans, cancel at period end, resume, simulate a failed payment (`past_due`) or cancel immediately. Each button sends the event Stripe would send.
 
 ## Real Stripe (test mode)

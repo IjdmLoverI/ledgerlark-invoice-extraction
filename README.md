@@ -43,7 +43,7 @@ Invoice and receipt extraction for finance teams: upload PDFs, photos or scans, 
 
 - Better Auth: email + password and magic links; in demo mode email goes to a dev mailbox page.
 - Organisations with owners, admins and members, invitations by email, several workspaces per user.
-- Plans Free / Pro / Business with monthly page quotas and a usage meter. Stripe Checkout, Customer Portal and a signature-verified webhook handler; a fake provider simulates Checkout and the Portal locally and sends correctly signed events through the same handler.
+- Plans Free / Pro / Business with monthly page quotas and a usage meter. Stripe Checkout, Customer Portal and a signature-verified webhook handler; a fake provider simulates Checkout and the Portal locally and sends correctly signed events through the same handler, in-process (the public webhook route only exists with real Stripe).
 
 ## Architecture
 
@@ -120,7 +120,7 @@ A banner in the app says which parts are simulated.
 | `OPENAI_API_KEY`, `OPENAI_MODEL`                                                          | `gpt-5.5`                    | Optional OpenAI extractor                                                |
 | `BILLING_PROVIDER`                                                                        | `fake`                       | `fake` or `stripe`                                                       |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_BUSINESS` |                              | Stripe test mode                                                         |
-| `FAKE_STRIPE_WEBHOOK_SECRET`                                                              | demo value                   | Signs the fake provider's events                                         |
+| `FAKE_STRIPE_WEBHOOK_SECRET`                                                              | derived from the auth secret | Signs the fake provider's in-process events (tests only)                 |
 | `EMAIL_PROVIDER`                                                                          | `dev`                        | `dev` or `resend`                                                        |
 | `RESEND_API_KEY`, `EMAIL_FROM`                                                            |                              | Real email                                                               |
 | `DEV_MAILBOX_PUBLIC`                                                                      | `false`                      | Expose `/dev/mailbox` on a production server (it shows sign-in links)    |
