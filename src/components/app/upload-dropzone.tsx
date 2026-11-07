@@ -4,6 +4,7 @@ import { UploadCloud } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { uploadBatches } from "@/lib/uploads";
 
 type Result = { created: { id: string; filename: string }[]; rejected: { filename: string; message: string }[] };
 
@@ -24,18 +25,35 @@ export function UploadDropzone({ maxMb, disabled }: { maxMb: number; disabled?: 
     setBusy(true);
     setError(null);
     setResult(null);
-    const form = new FormData();
-    for (const file of list) form.append("files", file);
+    const maxBytes = maxMb * 1024 * 1024;
+    const merged: Result = {
+      created: [],
+      rejected: list
+        .filter((file) => file.size > maxBytes)
+        .map((file) => ({ filename: file.name, message: `Files can be up to ${maxMb} MB.` })),
+    };
     try {
-      const response = await fetch("/api/documents", { method: "POST", body: form });
-      const body = (await response.json()) as Result | { error: { message: string } };
-      if ("error" in body) setError(body.error.message);
-      else {
-        setResult(body);
-        router.refresh();
+      // The server reads a bounded body per request, so large selections go up in several.
+      for (const batch of uploadBatches(
+        list.filter((file) => file.size <= maxBytes),
+        maxBytes,
+      )) {
+        const form = new FormData();
+        for (const file of batch) form.append("files", file);
+        const response = await fetch("/api/documents", { method: "POST", body: form });
+        const body = (await response.json()) as Result | { error: { message: string } };
+        if ("error" in body) {
+          setError(body.error.message);
+          break;
+        }
+        merged.created.push(...body.created);
+        merged.rejected.push(...body.rejected);
       }
+      setResult(merged);
+      if (merged.created.length) router.refresh();
     } catch {
       setError("Upload failed. Check your connection and try again.");
+      if (merged.created.length) setResult(merged);
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = "";

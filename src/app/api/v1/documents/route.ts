@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "@/server/api/auth";
+import { BodyTooLargeError, readFormDataWithin } from "@/server/api/body";
 import { apiError } from "@/server/api/errors";
 import { toApiDocument } from "@/server/api/serialize";
 import { parseMetadata, uploadErrorResponse } from "@/server/api/upload";
@@ -11,18 +12,16 @@ export async function POST(request: Request) {
   const auth = await authenticateRequest(request, "documents:write");
   if (!auth.ok) return auth.response;
 
-  const declared = Number(request.headers.get("content-length") ?? 0);
-  if (declared > env().limits.maxUploadBytes + 64 * 1024) {
-    return apiError(413, "too_large", "The request body is larger than the upload limit.");
-  }
   if (!request.headers.get("content-type")?.includes("multipart/form-data")) {
     return apiError(415, "unsupported_media_type", "Send the file as multipart/form-data in a field named `file`.");
   }
 
   let form: FormData;
   try {
-    form = await request.formData();
-  } catch {
+    // Room for the multipart framing and the metadata field around one file.
+    form = await readFormDataWithin(request, env().limits.maxUploadBytes + 64 * 1024);
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) return apiError(413, "too_large", error.message);
     return apiError(400, "invalid_body", "Could not read the multipart body.");
   }
   const file = form.get("file");

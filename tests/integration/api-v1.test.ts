@@ -122,6 +122,36 @@ describe("API errors", () => {
     expect((await res.json()).error.code).toBe("unsupported_type");
   });
 
+  it("413 once the body passes the limit, also for a chunked body without Content-Length", async () => {
+    const { key } = await setup();
+    // Never ends: the handler must stop reading on its own instead of buffering it all.
+    const endless = new ReadableStream<Uint8Array>({
+      pull: (controller) => controller.enqueue(new Uint8Array(256 * 1024)),
+    });
+    const chunked = await upload(
+      new Request(`${BASE}/documents`, {
+        method: "POST",
+        body: endless,
+        duplex: "half",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "multipart/form-data; boundary=x" },
+      } as RequestInit),
+    );
+    expect(chunked.status).toBe(413);
+
+    const declared = await upload(
+      new Request(`${BASE}/documents`, {
+        method: "POST",
+        body: "x",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "multipart/form-data; boundary=x",
+          "Content-Length": String(200 * 1024 * 1024),
+        },
+      }),
+    );
+    expect(declared.status).toBe(413);
+  });
+
   it("400 for bad metadata and 404 for another workspace's document", async () => {
     const { key } = await setup();
     const bytes = await readFile(SAMPLE);

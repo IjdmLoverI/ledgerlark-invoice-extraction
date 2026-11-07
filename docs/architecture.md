@@ -71,6 +71,7 @@ Every row that belongs to a customer carries `organization_id`, and every servic
 
 ## Security notes
 
+- Request bodies are counted while they stream in and cut off at the limit (one file plus framing on `/api/v1/documents`, three files' worth on dashboard uploads, which the dropzone splits into several requests, 1 MB on the Stripe webhook), so a chunked request without `Content-Length` cannot make the server buffer more.
 - Uploads are typed by magic bytes, size- and page-limited, stored under generated keys, and served back with `nosniff` and a sandboxing CSP.
 - API keys: 238 bits of randomness, stored as HMAC-SHA256 with a server-side pepper, scoped, revocable, rate limited per key.
 - Webhook secrets are encrypted at rest (AES-256-GCM) because they must be read back to sign. Webhook URLs are checked against loopback, private, link-local, shared, reserved and multicast ranges (IPv4, IPv6, and IPv6 forms that embed an IPv4 address: mapped, NAT64, 6to4) at save time and again at delivery time, where the socket's own DNS lookup is checked so a name cannot re-resolve to a private address between the check and the connection (all allowed in local development).
