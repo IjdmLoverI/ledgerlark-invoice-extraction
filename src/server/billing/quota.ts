@@ -1,4 +1,4 @@
-import { and, eq, gte, lt, sum } from "drizzle-orm";
+import { and, count, eq, gte, lt, sum } from "drizzle-orm";
 import { PLANS, type PlanId } from "@/lib/plans";
 import { db } from "@/server/db";
 import { subscriptions, usageRecords } from "@/server/db/schema";
@@ -73,6 +73,8 @@ export async function getUsage(organizationId: string, now = new Date()): Promis
   return { plan, used, limit, remaining: Math.max(0, limit - used), periodStart: start, periodEnd: end };
 }
 
+export type Reservation = Usage & { recordId: string };
+
 /**
  * Checks the quota and records the pages in one step. The SQLite driver is synchronous,
  * so no I/O happens between the check and the insert in this single-process setup; on
@@ -83,16 +85,29 @@ export async function reservePages(
   documentId: string,
   pages: number,
   now = new Date(),
-): Promise<Usage> {
+): Promise<Reservation> {
   const usage = await getUsage(organizationId, now);
   if (usage.used + pages > usage.limit) throw new QuotaExceededError(usage.used, usage.limit, pages);
-  await db()
-    .insert(usageRecords)
-    .values({ id: newId("use"), organizationId, documentId, pages, createdAt: now });
-  return { ...usage, used: usage.used + pages, remaining: usage.remaining - pages };
+  const recordId = newId("use");
+  await db().insert(usageRecords).values({ id: recordId, organizationId, documentId, pages, createdAt: now });
+  return { ...usage, used: usage.used + pages, remaining: usage.remaining - pages, recordId };
 }
 
-/** Gives pages back when a document could not be processed at all. */
+/** Gives back every page charged for a document, e.g. when its upload could not be stored. */
 export async function releasePages(documentId: string): Promise<void> {
   await db().delete(usageRecords).where(eq(usageRecords.documentId, documentId));
+}
+
+/** Gives back one reservation: the run it paid for failed for good. */
+export async function releaseReservation(recordId: string): Promise<void> {
+  await db().delete(usageRecords).where(eq(usageRecords.id, recordId));
+}
+
+/** Extraction runs charged for a document since `since` (refunded runs are gone). */
+export async function chargedRuns(documentId: string, since: Date): Promise<number> {
+  const [row] = await db()
+    .select({ runs: count() })
+    .from(usageRecords)
+    .where(and(eq(usageRecords.documentId, documentId), gte(usageRecords.createdAt, since)));
+  return row?.runs ?? 0;
 }

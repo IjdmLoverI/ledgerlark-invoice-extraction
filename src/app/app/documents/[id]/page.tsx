@@ -36,7 +36,7 @@ async function nextToReview(organizationId: string, currentId: string): Promise<
 export default async function ReviewPage({ params, searchParams }: PageProps<"/app/documents/[id]">) {
   const ctx = await requireContext();
   const { id } = await params;
-  const { approved } = await searchParams;
+  const { approved, retry_error: retryError } = await searchParams;
   const doc = await getDocument(ctx.organization.id, id).catch((error) => {
     if (error instanceof DocumentNotFoundError) notFound();
     throw error;
@@ -109,7 +109,15 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/a
               <SubmitButton variant="secondary">
                 <RotateCcw className="h-4 w-4" aria-hidden="true" /> Try again
               </SubmitButton>
+              <p className="mt-2 text-xs text-muted">
+                Uses {doc.pageCount} page{doc.pageCount === 1 ? "" : "s"} of your quota, given back if it fails again.
+              </p>
             </form>
+          ) : null}
+          {typeof retryError === "string" ? (
+            <p role="alert" className="mx-auto mt-4 max-w-lg rounded-md bg-bad-soft px-3 py-2 text-sm text-bad">
+              {retryError}
+            </p>
           ) : null}
         </Card>
       </>

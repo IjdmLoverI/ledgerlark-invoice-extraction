@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { extractionToData } from "@/lib/invoice";
 import { validateInvoice } from "@/lib/validation";
 import { toApiDocument } from "@/server/api/serialize";
-import { releasePages } from "@/server/billing/quota";
+import { releasePages, releaseReservation } from "@/server/billing/quota";
 import { db } from "@/server/db";
 import { documentLayouts, documents } from "@/server/db/schema";
 import type { AcceptedMime } from "@/server/pipeline/intake";
@@ -10,7 +10,7 @@ import { runPipeline } from "@/server/pipeline/process";
 import { defineJob, PermanentJobError } from "@/server/queue/queue";
 import { getObject, pageImageKey, putObject } from "@/server/storage";
 import { emitEvent } from "@/server/webhooks/service";
-import { PROCESS_JOB } from "./service";
+import { PROCESS_JOB, type ProcessJobPayload } from "./service";
 
 async function loadDocument(documentId: string) {
   const [doc] = await db().select().from(documents).where(eq(documents.id, documentId));
@@ -73,7 +73,7 @@ export async function processDocument(documentId: string, attempt = 1, maxAttemp
   }
 }
 
-async function markFailed(documentId: string, error: Error) {
+async function markFailed({ documentId, usageId }: ProcessJobPayload, error: Error) {
   const doc = await loadDocument(documentId);
   if (!doc) return;
   let current = doc;
@@ -86,14 +86,17 @@ async function markFailed(documentId: string, error: Error) {
       .returning();
     if (updated) current = updated;
   }
-  await releasePages(doc.id);
+  // Refund the run that failed. Jobs queued before runs carried their reservation fall back
+  // to refunding the document, but only if it never produced an extraction.
+  if (usageId) await releaseReservation(usageId);
+  else if (!doc.processedAt) await releasePages(doc.id);
   await emitEvent(doc.organizationId, "document.failed", { document: toApiDocument(current) });
 }
 
 export function registerDocumentJobs() {
-  defineJob<{ documentId: string }>(PROCESS_JOB, {
+  defineJob<ProcessJobPayload>(PROCESS_JOB, {
     backoffMs: (attempt) => 3_000 * 3 ** (attempt - 1),
     run: ({ documentId }, ctx) => processDocument(documentId, ctx.attempt, ctx.maxAttempts),
-    onFailed: ({ documentId }, error) => markFailed(documentId, error),
+    onFailed: (payload, error) => markFailed(payload, error),
   });
 }

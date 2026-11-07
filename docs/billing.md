@@ -30,7 +30,7 @@ sequenceDiagram
 - Plans are mapped from the **price id** on the subscription item, never from metadata a client could set.
 - The billing period comes from the subscription item (`items.data[0].current_period_start/end`), where current Stripe API versions put it.
 - `active`, `trialing` and `past_due` keep paid limits (dunning grace); `canceled`, `unpaid` and `incomplete` fall back to Free.
-- Quota (`src/server/billing/quota.ts`): pages are reserved at upload time and released if a document fails permanently. Paid plans meter by billing period, Free by calendar month (UTC). Uploads over the limit fail with HTTP 402 `quota_exceeded`.
+- Quota (`src/server/billing/quota.ts`): every extraction run is metered. An upload reserves its pages, and so does each Reprocess, because a re-run costs the same OCR and LLM work; a run that fails for good gets its own reservation back, never an earlier run's. Re-runs queue behind fresh uploads and are capped at 5 runs per document per period. Paid plans meter by billing period, Free by calendar month (UTC). Uploads over the limit fail with HTTP 402 `quota_exceeded`.
 
 ## Demo mode (`BILLING_PROVIDER=fake`)
 

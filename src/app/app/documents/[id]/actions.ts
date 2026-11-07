@@ -3,11 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePermission } from "@/server/auth/session";
+import { QuotaExceededError } from "@/server/billing/quota";
 import {
   approveDocument,
   deleteDocument,
   InvalidReviewError,
   reopenDocument,
+  ReprocessLimitError,
   reprocessDocument,
   saveReview,
 } from "@/server/documents/service";
@@ -50,7 +52,12 @@ export async function reopenAction(documentId: string): Promise<void> {
 
 export async function reprocessAction(documentId: string): Promise<void> {
   const ctx = await requirePermission("documents.review");
-  await reprocessDocument(ctx.organization.id, documentId);
+  try {
+    await reprocessDocument(ctx.organization.id, documentId);
+  } catch (error) {
+    if (!(error instanceof QuotaExceededError || error instanceof ReprocessLimitError)) throw error;
+    redirect(`/app/documents/${documentId}?retry_error=${encodeURIComponent(error.message)}`);
+  }
   revalidatePath(`/app/documents/${documentId}`);
 }
 

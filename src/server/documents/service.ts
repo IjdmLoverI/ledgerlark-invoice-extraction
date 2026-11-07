@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, like, lt, or, type SQL, sql } from "drizzle-orm
 import { type InvoiceData, InvoiceDataSchema } from "@/lib/invoice";
 import { validateInvoice } from "@/lib/validation";
 import { toApiDocument } from "@/server/api/serialize";
-import { getUsage, releasePages, reservePages } from "@/server/billing/quota";
+import { chargedRuns, getUsage, releasePages, releaseReservation, reservePages } from "@/server/billing/quota";
 import { db } from "@/server/db";
 import { type DocumentStatus, documentLayouts, documents } from "@/server/db/schema";
 import { inspectUpload } from "@/server/pipeline/intake";
@@ -12,6 +12,12 @@ import { documentPrefix, putObject, removePrefix } from "@/server/storage";
 import { emitEvent } from "@/server/webhooks/service";
 
 export const PROCESS_JOB = "document.process";
+export type ProcessJobPayload = { documentId: string; usageId?: string };
+
+/** Extraction runs one document may use per billing period, the upload included. */
+export const MAX_RUNS_PER_DOCUMENT = 5;
+/** Business uploads jump the queue; re-runs wait behind everyone's fresh uploads. */
+const PRIORITY = { business: 10, upload: 0, rerun: -10 } as const;
 
 export type DocumentRow = typeof documents.$inferSelect;
 
@@ -22,6 +28,8 @@ export class DocumentNotFoundError extends Error {
 }
 
 export class InvalidReviewError extends Error {}
+
+export class ReprocessLimitError extends Error {}
 
 export type CreateDocumentInput = {
   organizationId: string;
@@ -37,7 +45,7 @@ export type CreateDocumentInput = {
 export async function createDocument(input: CreateDocumentInput): Promise<DocumentRow> {
   const inspected = await inspectUpload(input.filename, input.bytes);
   const id = newId("doc");
-  const usage = await reservePages(input.organizationId, id, inspected.pageCount);
+  const reservation = await reservePages(input.organizationId, id, inspected.pageCount);
 
   const storageKey = `${documentPrefix(input.organizationId, id)}/original.${inspected.extension}`;
   try {
@@ -63,8 +71,11 @@ export async function createDocument(input: CreateDocumentInput): Promise<Docume
         updatedAt: now,
       })
       .returning();
-    // Business workspaces jump the processing queue.
-    await enqueue(PROCESS_JOB, { documentId: id }, { maxAttempts: 3, priority: usage.plan === "business" ? 10 : 0 });
+    const payload: ProcessJobPayload = { documentId: id, usageId: reservation.recordId };
+    await enqueue(PROCESS_JOB, payload, {
+      maxAttempts: 3,
+      priority: reservation.plan === "business" ? PRIORITY.business : PRIORITY.upload,
+    });
     return row!;
   } catch (error) {
     await releasePages(id);
@@ -202,7 +213,10 @@ export async function reopenDocument(organizationId: string, id: string): Promis
     .where(eq(documents.id, doc.id));
 }
 
-/** Runs extraction again (for example after switching extractor). Does not charge pages twice. */
+/**
+ * Runs extraction again (for example after switching extractor). Every run is metered: it
+ * reserves the document's pages again, and the queue refunds that reservation if the run fails.
+ */
 export async function reprocessDocument(organizationId: string, id: string): Promise<void> {
   const doc = await getDocument(organizationId, id);
   // Still in the queue: nothing to do. In progress without a job: the job was lost, so start over.
@@ -212,11 +226,24 @@ export async function reprocessDocument(organizationId: string, id: string): Pro
   ) {
     return;
   }
-  await db()
-    .update(documents)
-    .set({ status: "queued", error: null, approvedAt: null, approvedById: null, updatedAt: new Date() })
-    .where(eq(documents.id, doc.id));
-  await enqueue(PROCESS_JOB, { documentId: doc.id }, { maxAttempts: 3 });
+  const { periodStart } = await getUsage(organizationId);
+  if ((await chargedRuns(doc.id, periodStart)) >= MAX_RUNS_PER_DOCUMENT) {
+    throw new ReprocessLimitError(
+      `This document has been extracted ${MAX_RUNS_PER_DOCUMENT} times this billing period. Upload it again to start over.`,
+    );
+  }
+  const reservation = await reservePages(organizationId, doc.id, doc.pageCount);
+  try {
+    await db()
+      .update(documents)
+      .set({ status: "queued", error: null, approvedAt: null, approvedById: null, updatedAt: new Date() })
+      .where(eq(documents.id, doc.id));
+    const payload: ProcessJobPayload = { documentId: doc.id, usageId: reservation.recordId };
+    await enqueue(PROCESS_JOB, payload, { maxAttempts: 3, priority: PRIORITY.rerun });
+  } catch (error) {
+    await releaseReservation(reservation.recordId);
+    throw error;
+  }
 }
 
 export async function deleteDocument(organizationId: string, id: string): Promise<void> {

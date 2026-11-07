@@ -2,11 +2,19 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { getUsage } from "@/server/billing/quota";
+import { getUsage, QuotaExceededError, reservePages } from "@/server/billing/quota";
 import { db } from "@/server/db";
 import { documents, jobs } from "@/server/db/schema";
-import { createDocument, getDocument, PROCESS_JOB, reprocessDocument } from "@/server/documents/service";
+import {
+  createDocument,
+  getDocument,
+  MAX_RUNS_PER_DOCUMENT,
+  PROCESS_JOB,
+  ReprocessLimitError,
+  reprocessDocument,
+} from "@/server/documents/service";
 import { drainQueue, liveJobs, recoverJobs } from "@/server/queue/queue";
+import { putObject } from "@/server/storage";
 import { createUserWithWorkspace, withTempDatabase } from "../support/db";
 
 withTempDatabase();
@@ -59,5 +67,78 @@ describe("restart recovery", () => {
       error: "The worker stopped while running this job.",
     });
     expect((await getUsage(organizationId)).used).toBe(0);
+  });
+});
+
+/** Runs queued jobs, retries included, until none are left. */
+async function drainWithRetries() {
+  for (let round = 0; round < 5; round++) {
+    await db()
+      .update(jobs)
+      .set({ runAt: new Date(0) })
+      .where(eq(jobs.status, "queued"));
+    if ((await drainQueue()) === 0) return;
+  }
+}
+
+describe("metering extraction runs", () => {
+  it("charges every run, and refunds only the run that failed", async () => {
+    const { organizationId } = await createUserWithWorkspace();
+    const doc = await upload(organizationId);
+    await drainWithRetries();
+    expect((await getUsage(organizationId)).used).toBe(1);
+
+    // The re-run fails for good (the stored file is broken): only its own pages come back.
+    const original = await readFile(SAMPLE);
+    await putObject(doc.storageKey, new TextEncoder().encode("%PDF-1.7 broken"));
+    await reprocessDocument(organizationId, doc.id);
+    expect((await getUsage(organizationId)).used).toBe(2);
+    await drainWithRetries();
+    expect((await getDocument(organizationId, doc.id)).status).toBe("failed");
+    expect((await getUsage(organizationId)).used).toBe(1);
+
+    await putObject(doc.storageKey, original);
+    await reprocessDocument(organizationId, doc.id);
+    await drainWithRetries();
+    expect((await getDocument(organizationId, doc.id)).status).toBe("needs_review");
+    expect((await getUsage(organizationId)).used).toBe(2);
+  });
+
+  it("charges the retry of an upload whose first run failed and was refunded", async () => {
+    const { organizationId } = await createUserWithWorkspace();
+    const doc = await upload(organizationId);
+    const original = await readFile(SAMPLE);
+    await putObject(doc.storageKey, new TextEncoder().encode("%PDF-1.7 broken"));
+    await drainWithRetries();
+    expect((await getUsage(organizationId)).used).toBe(0);
+
+    await putObject(doc.storageKey, original);
+    await reprocessDocument(organizationId, doc.id);
+    await drainWithRetries();
+    expect((await getDocument(organizationId, doc.id)).status).toBe("needs_review");
+    expect((await getUsage(organizationId)).used).toBe(1);
+  });
+
+  it("refuses a re-run over the quota or past the per-document cap, and queues re-runs behind uploads", async () => {
+    const { organizationId } = await createUserWithWorkspace();
+    const doc = await upload(organizationId);
+    await drainWithRetries();
+
+    await reprocessDocument(organizationId, doc.id);
+    const [rerun] = await liveJobs(PROCESS_JOB, "documentId", doc.id);
+    expect(rerun!.priority).toBeLessThan(0);
+    await drainWithRetries();
+
+    for (let run = 2; run < MAX_RUNS_PER_DOCUMENT; run++) {
+      await reprocessDocument(organizationId, doc.id);
+      await drainWithRetries();
+    }
+    await expect(reprocessDocument(organizationId, doc.id)).rejects.toBeInstanceOf(ReprocessLimitError);
+
+    const other = await upload(organizationId, "other.pdf");
+    await drainWithRetries();
+    const { remaining } = await getUsage(organizationId);
+    await reservePages(organizationId, "doc_filler", remaining);
+    await expect(reprocessDocument(organizationId, other.id)).rejects.toBeInstanceOf(QuotaExceededError);
   });
 });
