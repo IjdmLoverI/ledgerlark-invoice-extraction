@@ -1,3 +1,5 @@
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import { webhookAttempts, webhookDeliveries, webhookEndpoints } from "@/server/db/schema";
@@ -6,11 +8,13 @@ import { defineJob, PermanentJobError } from "@/server/queue/queue";
 import { open } from "@/server/security/secret-box";
 import { DELIVERY_JOB } from "./service";
 import { SIGNATURE_HEADER, signWebhook } from "./signature";
-import { assertDeliverable } from "./url-policy";
+import { assertDeliverable, guardedLookup } from "./url-policy";
 
-/** Waits between attempts 1→2, 2→3, ...: about 45 minutes of retrying in total. */
+/** Waits between attempts 1→2, 2→3, ...: about 43 minutes of retrying in total. */
 export const RETRY_SCHEDULE_MS = [10_000, 30_000, 2 * 60_000, 10 * 60_000, 30 * 60_000];
 const TIMEOUT_MS = 10_000;
+const SNIPPET_CHARS = 500;
+const SNIPPET_BYTES = 4096;
 
 export function deliveryBackoff(attempt: number): number {
   return RETRY_SCHEDULE_MS[Math.min(attempt - 1, RETRY_SCHEDULE_MS.length - 1)]!;
@@ -18,27 +22,53 @@ export function deliveryBackoff(attempt: number): number {
 
 type Outcome = { statusCode: number | null; error: string | null; snippet: string | null; durationMs: number };
 
-async function post(url: URL, body: string, headers: Record<string, string>): Promise<Outcome> {
+/**
+ * One POST, without following redirects. The socket resolves names through `guardedLookup`,
+ * so it connects only to addresses that passed the private-range check.
+ */
+function post(url: URL, body: string, headers: Record<string, string>, allowPrivate: boolean): Promise<Outcome> {
   const started = performance.now();
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers,
-      body,
-      redirect: "manual",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    const snippet = (await response.text().catch(() => "")).slice(0, 500);
-    return { statusCode: response.status, error: null, snippet, durationMs: Math.round(performance.now() - started) };
-  } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.name === "TimeoutError"
-          ? `Timed out after ${TIMEOUT_MS / 1000}s`
-          : error.message
-        : String(error);
-    return { statusCode: null, error: message, snippet: null, durationMs: Math.round(performance.now() - started) };
-  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (outcome: Omit<Outcome, "durationMs">) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ...outcome, durationMs: Math.round(performance.now() - started) });
+    };
+    const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+    const request = send(
+      url,
+      {
+        method: "POST",
+        headers: { ...headers, "Content-Length": String(Buffer.byteLength(body)) },
+        lookup: guardedLookup({ allowPrivate }),
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        const done = () =>
+          finish({
+            statusCode: response.statusCode ?? null,
+            error: null,
+            snippet: Buffer.concat(chunks).toString("utf8").slice(0, SNIPPET_CHARS),
+          });
+        response.on("data", (chunk: Buffer) => {
+          chunks.push(chunk);
+          size += chunk.length;
+          if (size >= SNIPPET_BYTES) {
+            done();
+            response.destroy();
+          }
+        });
+        response.on("end", done);
+        response.on("error", done);
+      },
+    );
+    const timer = setTimeout(() => request.destroy(new Error(`Timed out after ${TIMEOUT_MS / 1000}s`)), TIMEOUT_MS);
+    request.on("error", (error) => finish({ statusCode: null, error: error.message, snippet: null }));
+    request.end(body);
+  });
 }
 
 export async function deliverOnce(deliveryId: string, attempt: number, maxAttempts: number): Promise<boolean> {
@@ -57,16 +87,22 @@ export async function deliverOnce(deliveryId: string, attempt: number, maxAttemp
   const number = delivery.attempts + 1;
   let outcome: Outcome;
   try {
-    await assertDeliverable(url, { allowPrivate: env().webhookAllowPrivateUrls });
-    outcome = await post(url, delivery.payload, {
-      "Content-Type": "application/json",
-      "User-Agent": "Ledgerlark-Webhooks/1.0",
-      [SIGNATURE_HEADER]: signWebhook(open(endpoint.secretSealed), delivery.payload),
-      "Ledgerlark-Event-Id": delivery.eventId,
-      "Ledgerlark-Event-Type": delivery.eventType,
-      "Ledgerlark-Delivery-Id": delivery.id,
-      "Ledgerlark-Delivery-Attempt": String(number),
-    });
+    const allowPrivate = env().webhookAllowPrivateUrls;
+    await assertDeliverable(url, { allowPrivate });
+    outcome = await post(
+      url,
+      delivery.payload,
+      {
+        "Content-Type": "application/json",
+        "User-Agent": "Ledgerlark-Webhooks/1.0",
+        [SIGNATURE_HEADER]: signWebhook(open(endpoint.secretSealed), delivery.payload),
+        "Ledgerlark-Event-Id": delivery.eventId,
+        "Ledgerlark-Event-Type": delivery.eventType,
+        "Ledgerlark-Delivery-Id": delivery.id,
+        "Ledgerlark-Delivery-Attempt": String(number),
+      },
+      allowPrivate,
+    );
   } catch (error) {
     outcome = {
       statusCode: null,
