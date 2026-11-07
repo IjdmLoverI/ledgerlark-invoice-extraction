@@ -1,0 +1,41 @@
+{
+  "file": "saltmarsh-electrical-invoice.png",
+  "note": "Fictional sample for the Ledgerlark demo; values are exact by construction.",
+  "documentType": "invoice",
+  "vendorName": "Saltmarsh Electrical Services",
+  "invoiceNumber": "SES-2291",
+  "issueDate": "2026-10-06",
+  "dueDate": "2026-11-05",
+  "currency": "EUR",
+  "subtotal": 1164,
+  "tax": 157.14,
+  "total": 1321.14,
+  "vatId": "IE3318405TH",
+  "iban": "IE37SALT93115212345678",
+  "lineItems": [
+    {
+      "description": "Emergency call-out",
+      "quantity": 1,
+      "unitPrice": 95,
+      "amount": 95
+    },
+    {
+      "description": "Labour (hours)",
+      "quantity": 5.5,
+      "unitPrice": 62,
+      "amount": 341
+    },
+    {
+      "description": "LED panel 600x600",
+      "quantity": 8,
+      "unitPrice": 38.5,
+      "amount": 308
+    },
+    {
+      "description": "Consumer unit upgrade",
+      "quantity": 1,
+      "unitPrice": 420,
+      "amount": 420
+    }
+  ]
+}

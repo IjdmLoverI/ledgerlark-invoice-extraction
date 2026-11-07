@@ -1,0 +1,113 @@
+{
+  "file": "redwing-translation-invoice.pdf",
+  "note": "Fictional sample for the Ledgerlark demo; values are exact by construction.",
+  "documentType": "invoice",
+  "vendorName": "Redwing Translation Services",
+  "invoiceNumber": "RW-10388",
+  "issueDate": "2026-10-09",
+  "dueDate": "2026-11-08",
+  "currency": "USD",
+  "subtotal": 7118.2,
+  "tax": 0,
+  "total": 7118.2,
+  "vatId": null,
+  "iban": null,
+  "lineItems": [
+    {
+      "description": "Chapter 1 translation (EN-ES)",
+      "quantity": 4200,
+      "unitPrice": 0.12,
+      "amount": 504
+    },
+    {
+      "description": "Chapter 2 translation (EN-ES)",
+      "quantity": 3900,
+      "unitPrice": 0.12,
+      "amount": 468
+    },
+    {
+      "description": "Chapter 3 translation (EN-ES)",
+      "quantity": 4550,
+      "unitPrice": 0.12,
+      "amount": 546
+    },
+    {
+      "description": "Chapter 4 translation (EN-ES)",
+      "quantity": 3700,
+      "unitPrice": 0.12,
+      "amount": 444
+    },
+    {
+      "description": "Chapter 5 translation (EN-ES)",
+      "quantity": 4100,
+      "unitPrice": 0.12,
+      "amount": 492
+    },
+    {
+      "description": "Chapter 6 translation (EN-ES)",
+      "quantity": 4800,
+      "unitPrice": 0.12,
+      "amount": 576
+    },
+    {
+      "description": "Chapter 7 translation (EN-ES)",
+      "quantity": 3650,
+      "unitPrice": 0.12,
+      "amount": 438
+    },
+    {
+      "description": "Chapter 8 translation (EN-ES)",
+      "quantity": 4020,
+      "unitPrice": 0.12,
+      "amount": 482.4
+    },
+    {
+      "description": "Chapter 9 translation (EN-ES)",
+      "quantity": 3880,
+      "unitPrice": 0.12,
+      "amount": 465.6
+    },
+    {
+      "description": "Chapter 10 translation (EN-ES)",
+      "quantity": 4310,
+      "unitPrice": 0.12,
+      "amount": 517.2
+    },
+    {
+      "description": "Glossary and style sheet",
+      "quantity": 1,
+      "unitPrice": 280,
+      "amount": 280
+    },
+    {
+      "description": "Proofreading, chapters 1-5",
+      "quantity": 10,
+      "unitPrice": 45,
+      "amount": 450
+    },
+    {
+      "description": "Proofreading, chapters 6-10",
+      "quantity": 11,
+      "unitPrice": 45,
+      "amount": 495
+    },
+    {
+      "description": "Typesetting review",
+      "quantity": 6,
+      "unitPrice": 55,
+      "amount": 330
+    },
+    {
+      "description": "Project management",
+      "quantity": 8,
+      "unitPrice": 60,
+      "amount": 480
+    },
+    {
+      "description": "Rush delivery fee",
+      "quantity": 1,
+      "unitPrice": 150,
+      "amount": 150
+    }
+  ]
+}

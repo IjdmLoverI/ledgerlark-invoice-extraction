@@ -1,0 +1,35 @@
+{
+  "file": "halvard-studio-invoice-scan.jpg",
+  "note": "Fictional sample for the Ledgerlark demo; values are exact by construction.",
+  "documentType": "invoice",
+  "vendorName": "Halvard Studio Oy",
+  "invoiceNumber": "HS-1189",
+  "issueDate": "2026-09-15",
+  "dueDate": "2026-09-29",
+  "currency": "EUR",
+  "subtotal": 2432,
+  "tax": 620.16,
+  "total": 3052.16,
+  "vatId": "FI28831590",
+  "iban": "FI2112345600000785",
+  "lineItems": [
+    {
+      "description": "Product photography (day rate)",
+      "quantity": 2,
+      "unitPrice": 850,
+      "amount": 1700
+    },
+    {
+      "description": "Retouching per image",
+      "quantity": 24,
+      "unitPrice": 18,
+      "amount": 432
+    },
+    {
+      "description": "Studio hire",
+      "quantity": 1,
+      "unitPrice": 300,
+      "amount": 300
+    }
+  ]
+}

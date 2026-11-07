@@ -1,0 +1,53 @@
+{
+  "file": "pinecrest-office-invoice.png",
+  "note": "Fictional sample for the Ledgerlark demo; values are exact by construction.",
+  "documentType": "invoice",
+  "vendorName": "Pinecrest Office Supply",
+  "invoiceNumber": "PO-66120",
+  "issueDate": "2026-10-12",
+  "dueDate": "2026-11-11",
+  "currency": "USD",
+  "subtotal": 445.59,
+  "tax": 25.62,
+  "total": 471.21,
+  "vatId": null,
+  "iban": null,
+  "lineItems": [
+    {
+      "description": "Copy paper A4, 5 reams",
+      "quantity": 6,
+      "unitPrice": 24.99,
+      "amount": 149.94
+    },
+    {
+      "description": "Gel pens, black (12)",
+      "quantity": 4,
+      "unitPrice": 11.5,
+      "amount": 46
+    },
+    {
+      "description": "Desk organiser",
+      "quantity": 3,
+      "unitPrice": 18.75,
+      "amount": 56.25
+    },
+    {
+      "description": "Whiteboard markers (8)",
+      "quantity": 5,
+      "unitPrice": 9.4,
+      "amount": 47
+    },
+    {
+      "description": "Archive boxes (10)",
+      "quantity": 2,
+      "unitPrice": 27,
+      "amount": 54
+    },
+    {
+      "description": "Monitor stand",
+      "quantity": 2,
+      "unitPrice": 46.2,
+      "amount": 92.4
+    }
+  ]
+}
