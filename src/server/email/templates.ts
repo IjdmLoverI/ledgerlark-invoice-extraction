@@ -59,3 +59,16 @@ export function welcomeEmail(to: string, name: string, url: string): EmailMessag
     text: `Welcome to ${BRAND}, ${name}. Open your dashboard: ${url}`,
   };
 }
+
+export function verificationEmail(to: string, name: string, url: string): EmailMessage {
+  return {
+    to,
+    subject: `Confirm your email for ${BRAND}`,
+    html: layout(
+      `Confirm your email, ${name}`,
+      "Confirm this address to create API keys, webhook endpoints and invitations. The link expires in 24 hours.",
+      { label: "Confirm email", url },
+    ),
+    text: `Confirm your email for ${BRAND}: ${url}\n\nThe link expires in 24 hours.`,
+  };
+}

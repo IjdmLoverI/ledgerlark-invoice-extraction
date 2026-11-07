@@ -1,13 +1,16 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink, organization } from "better-auth/plugins";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import { sendEmail } from "@/server/email";
-import { invitationEmail, magicLinkEmail, welcomeEmail } from "@/server/email/templates";
+import { invitationEmail, magicLinkEmail, verificationEmail, welcomeEmail } from "@/server/email/templates";
 import { env } from "@/server/env";
+import { seatLimit, seatLimitMessage } from "./seats";
+import { verifiedEmailError } from "./verification";
 import { createPersonalWorkspace } from "./workspace";
 
 function createAuth() {
@@ -34,6 +37,14 @@ function createAuth() {
       minPasswordLength: 10,
       maxPasswordLength: 128,
       autoSignIn: true,
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: false,
+      expiresIn: 60 * 60 * 24,
+      async sendVerificationEmail({ user, url }) {
+        await sendEmail(verificationEmail(user.email, user.name, url));
+      },
     },
     session: {
       expiresIn: 60 * 60 * 24 * 14,
@@ -76,6 +87,15 @@ function createAuth() {
         organizationLimit: 10,
         creatorRole: "owner",
         invitationExpiresIn: 60 * 60 * 24 * 7,
+        // Enforced here rather than only in the members page action, because the plugin's own
+        // /api/auth/organization/* routes are reachable directly.
+        membershipLimit: (_user, org) => seatLimit(org.id),
+        organizationHooks: {
+          async beforeCreateInvitation({ inviter, organization: org }) {
+            const problem = verifiedEmailError(inviter) ?? (await seatLimitMessage(org.id));
+            if (problem) throw new APIError("FORBIDDEN", { message: problem });
+          },
+        },
         async sendInvitationEmail({ id, email, organization: org, inviter }) {
           const url = `${config.appUrl}/accept-invite/${id}`;
           await sendEmail(invitationEmail(email, org.name, inviter.user.name, url));

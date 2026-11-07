@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { ApiKeyError, createApiKey, revokeApiKey } from "@/server/api-keys/service";
 import { requirePermission } from "@/server/auth/session";
+import { verifiedEmailError } from "@/server/auth/verification";
 import { getUsage } from "@/server/billing/quota";
 import {
   createEndpoint,
@@ -19,6 +20,8 @@ export type CreateKeyState = { error?: string; secret?: string; name?: string } 
 
 export async function createApiKeyAction(_prev: CreateKeyState, form: FormData): Promise<CreateKeyState> {
   const ctx = await requirePermission("apiKeys.manage");
+  const unverified = verifiedEmailError(ctx.user);
+  if (unverified) return { error: unverified };
   try {
     const name = String(form.get("name") ?? "");
     const key = await createApiKey(ctx.organization.id, {
@@ -47,6 +50,8 @@ export type CreateEndpointState = { error?: string; secret?: string; url?: strin
 export async function createEndpointAction(_prev: CreateEndpointState, form: FormData): Promise<CreateEndpointState> {
   const ctx = await requirePermission("webhooks.manage");
   const url = String(form.get("url") ?? "").trim();
+  const unverified = verifiedEmailError(ctx.user);
+  if (unverified) return { error: unverified, url };
   try {
     const { plan } = await getUsage(ctx.organization.id);
     const endpoint = await createEndpoint(ctx.organization.id, {

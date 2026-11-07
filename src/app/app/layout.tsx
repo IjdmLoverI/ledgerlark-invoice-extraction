@@ -4,6 +4,7 @@ import { signOutAction } from "@/app/(auth)/actions";
 import { MobileMenu } from "@/components/app/mobile-menu";
 import { AppNav } from "@/components/app/nav";
 import { OrgSwitcher } from "@/components/app/org-switcher";
+import { VerifyEmailBanner } from "@/components/app/verify-email-banner";
 import { Logo } from "@/components/logo";
 import { Meter } from "@/components/ui/progress";
 import { PLANS } from "@/lib/plans";
@@ -94,6 +95,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <code className="font-mono">.env</code> to use real providers.
           </p>
         ) : null}
+        {ctx.user.emailVerified ? null : <VerifyEmailBanner email={ctx.user.email} />}
         <main id="main" className="mx-auto max-w-6xl px-4 py-8 sm:px-8">
           {children}
         </main>

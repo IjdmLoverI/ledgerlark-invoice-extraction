@@ -1,14 +1,21 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { SAMPLES, signUp } from "./helpers";
+import { confirmEmail, SAMPLES, signUp } from "./helpers";
 
 const RECEIVER = "http://localhost:3213";
 
 type Received = { eventType: string | null; verified: boolean | null; status: number; body: string };
 
 test("API key → upload through the API → signed webhook reaches the local receiver", async ({ page, request }) => {
-  await signUp(page, { name: "Omar Reyes", company: "Reyes Imports" });
+  const { email } = await signUp(page, { name: "Omar Reyes", company: "Reyes Imports", confirm: false });
+
+  // Keys outlive sessions, so an unconfirmed address cannot create one.
+  await page.goto("/app/developers/api-keys");
+  await page.getByLabel("Key name").fill("ERP sync");
+  await page.getByRole("button", { name: "Create API key" }).click();
+  await expect(page.getByText("Confirm your email address first")).toBeVisible();
+  await confirmEmail(page, email);
 
   await page.goto("/app/developers/api-keys");
   await page.getByLabel("Key name").fill("ERP sync");

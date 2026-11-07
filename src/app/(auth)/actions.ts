@@ -47,7 +47,10 @@ export async function signUpAction(_prev: AuthFormState, form: FormData): Promis
 
   let userId: string;
   try {
-    const result = await auth().api.signUpEmail({ body: { name, email: address, password }, headers: await headers() });
+    const result = await auth().api.signUpEmail({
+      body: { name, email: address, password, callbackURL: "/app?verified=1" },
+      headers: await headers(),
+    });
     userId = result.user.id;
   } catch (error) {
     return { error: messageOf(error), email: address };

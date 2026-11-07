@@ -41,7 +41,7 @@ Invoice and receipt extraction for finance teams: upload PDFs, photos or scans, 
 
 **Accounts and billing**
 
-- Better Auth: email + password and magic links; in demo mode email goes to a dev mailbox page.
+- Better Auth: email + password with email confirmation, and magic links; in demo mode email goes to a dev mailbox page. API keys, webhooks and invitations need a confirmed address.
 - Organisations with owners, admins and members, invitations by email, several workspaces per user.
 - Plans Free / Pro / Business with monthly page quotas and a usage meter. Stripe Checkout, Customer Portal and a signature-verified webhook handler; a fake provider simulates Checkout and the Portal locally and sends correctly signed events through the same handler, in-process (the public webhook route only exists with real Stripe).
 
