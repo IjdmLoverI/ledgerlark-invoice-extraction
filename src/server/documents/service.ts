@@ -1,0 +1,228 @@
+import { and, desc, eq, inArray, like, lt, or, type SQL, sql } from "drizzle-orm";
+import { type InvoiceData, InvoiceDataSchema } from "@/lib/invoice";
+import { validateInvoice } from "@/lib/validation";
+import { getUsage, releasePages, reservePages } from "@/server/billing/quota";
+import { db } from "@/server/db";
+import { type DocumentStatus, documentLayouts, documents } from "@/server/db/schema";
+import { inspectUpload } from "@/server/pipeline/intake";
+import { enqueue } from "@/server/queue/queue";
+import { newId } from "@/server/security/ids";
+import { documentPrefix, putObject, removePrefix } from "@/server/storage";
+
+export const PROCESS_JOB = "document.process";
+
+export type DocumentRow = typeof documents.$inferSelect;
+
+export class DocumentNotFoundError extends Error {
+  constructor() {
+    super("Document not found.");
+  }
+}
+
+export class InvalidReviewError extends Error {}
+
+export type CreateDocumentInput = {
+  organizationId: string;
+  filename: string;
+  bytes: Uint8Array;
+  source: DocumentRow["source"];
+  uploadedById?: string | null;
+  apiKeyId?: string | null;
+  metadata?: Record<string, string> | null;
+};
+
+/** Validates, meters and stores an upload, then queues it for processing. */
+export async function createDocument(input: CreateDocumentInput): Promise<DocumentRow> {
+  const inspected = await inspectUpload(input.filename, input.bytes);
+  const id = newId("doc");
+  const usage = await reservePages(input.organizationId, id, inspected.pageCount);
+
+  const storageKey = `${documentPrefix(input.organizationId, id)}/original.${inspected.extension}`;
+  try {
+    await putObject(storageKey, input.bytes);
+    const now = new Date();
+    const [row] = await db()
+      .insert(documents)
+      .values({
+        id,
+        organizationId: input.organizationId,
+        uploadedById: input.uploadedById ?? null,
+        apiKeyId: input.apiKeyId ?? null,
+        source: input.source,
+        filename: inspected.filename,
+        mimeType: inspected.mimeType,
+        sizeBytes: input.bytes.length,
+        pageCount: inspected.pageCount,
+        sha256: inspected.sha256,
+        storageKey,
+        status: "queued",
+        metadata: input.metadata ?? null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+    // Business workspaces jump the processing queue.
+    await enqueue(PROCESS_JOB, { documentId: id }, { maxAttempts: 3, priority: usage.plan === "business" ? 10 : 0 });
+    return row!;
+  } catch (error) {
+    await releasePages(id);
+    await removePrefix(documentPrefix(input.organizationId, id)).catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function getDocument(organizationId: string, id: string): Promise<DocumentRow> {
+  const [row] = await db()
+    .select()
+    .from(documents)
+    .where(and(eq(documents.id, id), eq(documents.organizationId, organizationId)));
+  if (!row) throw new DocumentNotFoundError();
+  return row;
+}
+
+export async function getLayout(documentId: string) {
+  const [row] = await db().select().from(documentLayouts).where(eq(documentLayouts.documentId, documentId));
+  return row?.layout ?? null;
+}
+
+export type ListOptions = {
+  /** "in_progress" covers documents still queued as well as those being processed. */
+  status?: DocumentStatus | "all" | "in_progress";
+  query?: string;
+  limit?: number;
+  /** Id of the last document on the previous page. */
+  cursor?: string | null;
+};
+
+export async function listDocuments(
+  organizationId: string,
+  { status = "all", query, limit = 25, cursor }: ListOptions = {},
+) {
+  const conditions: SQL[] = [eq(documents.organizationId, organizationId)];
+  if (status === "in_progress") conditions.push(inArray(documents.status, ["queued", "processing"]));
+  else if (status !== "all") conditions.push(eq(documents.status, status));
+  if (query?.trim()) {
+    const q = `%${query.trim().replace(/[%_]/g, "")}%`;
+    conditions.push(or(like(documents.filename, q), sql`${documents.data} LIKE ${q}`)!);
+  }
+  if (cursor) {
+    const [anchor] = await db()
+      .select({ createdAt: documents.createdAt, id: documents.id })
+      .from(documents)
+      .where(and(eq(documents.id, cursor), eq(documents.organizationId, organizationId)));
+    if (anchor) {
+      conditions.push(
+        or(
+          lt(documents.createdAt, anchor.createdAt),
+          and(eq(documents.createdAt, anchor.createdAt), lt(documents.id, anchor.id)),
+        )!,
+      );
+    }
+  }
+  const rows = await db()
+    .select()
+    .from(documents)
+    .where(and(...conditions))
+    .orderBy(desc(documents.createdAt), desc(documents.id))
+    .limit(limit + 1);
+  const hasMore = rows.length > limit;
+  const page = rows.slice(0, limit);
+  return { rows: page, hasMore, nextCursor: hasMore ? page[page.length - 1]!.id : null };
+}
+
+export async function getDocumentsByIds(organizationId: string, ids: string[]): Promise<DocumentRow[]> {
+  if (ids.length === 0) return [];
+  return db()
+    .select()
+    .from(documents)
+    .where(and(eq(documents.organizationId, organizationId), inArray(documents.id, ids)))
+    .orderBy(desc(documents.createdAt));
+}
+
+function parseReview(data: unknown): InvoiceData {
+  const parsed = InvoiceDataSchema.safeParse(data);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    throw new InvalidReviewError(first ? `${first.path.join(".")}: ${first.message}` : "Invalid data.");
+  }
+  return parsed.data;
+}
+
+/** Saves reviewer edits without changing the review state. */
+export async function saveReview(organizationId: string, id: string, data: unknown): Promise<DocumentRow> {
+  const doc = await getDocument(organizationId, id);
+  if (doc.status !== "needs_review" && doc.status !== "approved") {
+    throw new InvalidReviewError("This document has not finished processing.");
+  }
+  const review = parseReview(data);
+  const [row] = await db()
+    .update(documents)
+    .set({ data: review, validation: validateInvoice(review), updatedAt: new Date() })
+    .where(eq(documents.id, doc.id))
+    .returning();
+  return row!;
+}
+
+export async function approveDocument(
+  organizationId: string,
+  id: string,
+  data: unknown,
+  userId: string,
+): Promise<DocumentRow> {
+  const doc = await getDocument(organizationId, id);
+  if (doc.status !== "needs_review" && doc.status !== "approved") {
+    throw new InvalidReviewError("This document has not finished processing.");
+  }
+  const review = parseReview(data);
+  const now = new Date();
+  const [row] = await db()
+    .update(documents)
+    .set({
+      data: review,
+      validation: validateInvoice(review),
+      status: "approved",
+      approvedAt: now,
+      approvedById: userId,
+      updatedAt: now,
+    })
+    .where(eq(documents.id, doc.id))
+    .returning();
+  return row!;
+}
+
+export async function reopenDocument(organizationId: string, id: string): Promise<void> {
+  const doc = await getDocument(organizationId, id);
+  if (doc.status !== "approved") return;
+  await db()
+    .update(documents)
+    .set({ status: "needs_review", approvedAt: null, approvedById: null, updatedAt: new Date() })
+    .where(eq(documents.id, doc.id));
+}
+
+/** Runs extraction again (for example after switching extractor). Does not charge pages twice. */
+export async function reprocessDocument(organizationId: string, id: string): Promise<void> {
+  const doc = await getDocument(organizationId, id);
+  if (doc.status === "queued" || doc.status === "processing") return;
+  await db()
+    .update(documents)
+    .set({ status: "queued", error: null, approvedAt: null, approvedById: null, updatedAt: new Date() })
+    .where(eq(documents.id, doc.id));
+  await enqueue(PROCESS_JOB, { documentId: doc.id }, { maxAttempts: 3 });
+}
+
+export async function deleteDocument(organizationId: string, id: string): Promise<void> {
+  const doc = await getDocument(organizationId, id);
+  await db().delete(documents).where(eq(documents.id, doc.id));
+  await removePrefix(documentPrefix(organizationId, doc.id)).catch(() => undefined);
+}
+
+export async function documentStats(organizationId: string) {
+  const rows = await db()
+    .select({ status: documents.status })
+    .from(documents)
+    .where(eq(documents.organizationId, organizationId));
+  const counts: Record<DocumentStatus, number> = { queued: 0, processing: 0, needs_review: 0, approved: 0, failed: 0 };
+  for (const r of rows) counts[r.status]++;
+  const usage = await getUsage(organizationId);
+  return { counts, total: rows.length, usage };
+}
