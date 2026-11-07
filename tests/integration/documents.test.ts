@@ -6,12 +6,15 @@ import { getUsage, QuotaExceededError, reservePages } from "@/server/billing/quo
 import { db } from "@/server/db";
 import { documents, jobs } from "@/server/db/schema";
 import {
+  approveDocument,
   createDocument,
   getDocument,
+  listDocuments,
   MAX_RUNS_PER_DOCUMENT,
   PROCESS_JOB,
   ReprocessLimitError,
   reprocessDocument,
+  saveReview,
 } from "@/server/documents/service";
 import { drainQueue, liveJobs, recoverJobs } from "@/server/queue/queue";
 import { putObject } from "@/server/storage";
@@ -140,5 +143,24 @@ describe("metering extraction runs", () => {
     const { remaining } = await getUsage(organizationId);
     await reservePages(organizationId, "doc_filler", remaining);
     await expect(reprocessDocument(organizationId, other.id)).rejects.toBeInstanceOf(QuotaExceededError);
+  });
+});
+
+describe("editing an approved document", () => {
+  it("keeps the approval when nothing changed, and sends it back to review when the data changed", async () => {
+    const { organizationId, userId } = await createUserWithWorkspace();
+    const doc = await upload(organizationId);
+    await drainWithRetries();
+    const data = (await getDocument(organizationId, doc.id)).data!;
+    await approveDocument(organizationId, doc.id, data, userId);
+
+    const unchanged = await saveReview(organizationId, doc.id, JSON.parse(JSON.stringify(data)));
+    expect(unchanged.reopened).toBe(false);
+    expect(unchanged.document).toMatchObject({ status: "approved", approvedById: userId });
+
+    const edited = await saveReview(organizationId, doc.id, { ...data, total: 1 });
+    expect(edited.reopened).toBe(true);
+    expect(edited.document).toMatchObject({ status: "needs_review", approvedAt: null, approvedById: null });
+    expect((await listDocuments(organizationId, { status: "approved" })).rows).toHaveLength(0);
   });
 });

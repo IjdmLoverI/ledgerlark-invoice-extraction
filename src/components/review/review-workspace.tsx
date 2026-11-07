@@ -160,10 +160,19 @@ export function ReviewWorkspace({ documentId, status, data, extraction, pages, n
     }
     startTransition(async () => {
       const result = await saveReviewAction(documentId, current);
-      setMessage(result.ok ? { tone: "ok", text: "Draft saved." } : { tone: "bad", text: result.error });
-      if (result.ok) setDirty(false);
+      if (!result.ok) {
+        setMessage({ tone: "bad", text: result.error });
+        return;
+      }
+      setDirty(false);
+      if (result.reopened) {
+        setMessage({ tone: "ok", text: "Saved. The document is back in review until you approve it again." });
+        router.refresh();
+      } else {
+        setMessage({ tone: "ok", text: "Draft saved." });
+      }
     });
-  }, [readOnly, badNumbers, documentId, current]);
+  }, [readOnly, badNumbers, documentId, current, router]);
 
   const approve = useCallback(() => {
     if (readOnly) return;
@@ -491,7 +500,7 @@ export function ReviewWorkspace({ documentId, status, data, extraction, pages, n
           ) : (
             <p className="mr-auto text-sm text-muted">
               {approved
-                ? "Approved. You can still correct it and approve again."
+                ? "Approved. Saving a correction sends it back to review until it is approved again."
                 : dirty
                   ? "Unsaved changes"
                   : "No changes yet"}

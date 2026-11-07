@@ -161,19 +161,46 @@ function parseReview(data: unknown): InvoiceData {
   return parsed.data;
 }
 
-/** Saves reviewer edits without changing the review state. */
-export async function saveReview(organizationId: string, id: string, data: unknown): Promise<DocumentRow> {
+/** JSON with object keys sorted, so two equal values compare equal whatever their key order. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+}
+
+function sameReview(stored: unknown, review: InvoiceData): boolean {
+  const parsed = InvoiceDataSchema.safeParse(stored);
+  return parsed.success && canonical(parsed.data) === canonical(review);
+}
+
+/**
+ * Saves reviewer edits. Changing the data of an approved document sends it back to review:
+ * the approval (and the document.approved event integrations received) covered the old values.
+ */
+export async function saveReview(
+  organizationId: string,
+  id: string,
+  data: unknown,
+): Promise<{ document: DocumentRow; reopened: boolean }> {
   const doc = await getDocument(organizationId, id);
   if (doc.status !== "needs_review" && doc.status !== "approved") {
     throw new InvalidReviewError("This document has not finished processing.");
   }
   const review = parseReview(data);
+  const reopened = doc.status === "approved" && !sameReview(doc.data, review);
   const [row] = await db()
     .update(documents)
-    .set({ data: review, validation: validateInvoice(review), updatedAt: new Date() })
+    .set({
+      data: review,
+      validation: validateInvoice(review),
+      updatedAt: new Date(),
+      ...(reopened ? { status: "needs_review" as const, approvedAt: null, approvedById: null } : {}),
+    })
     .where(eq(documents.id, doc.id))
     .returning();
-  return row!;
+  return { document: row!, reopened };
 }
 
 export async function approveDocument(
