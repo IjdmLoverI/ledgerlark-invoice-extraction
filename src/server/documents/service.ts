@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, like, lt, or, type SQL, sql } from "drizzle-orm";
 import { type InvoiceData, InvoiceDataSchema } from "@/lib/invoice";
 import { validateInvoice } from "@/lib/validation";
+import { toApiDocument } from "@/server/api/serialize";
 import { getUsage, releasePages, reservePages } from "@/server/billing/quota";
 import { db } from "@/server/db";
 import { type DocumentStatus, documentLayouts, documents } from "@/server/db/schema";
@@ -8,6 +9,7 @@ import { inspectUpload } from "@/server/pipeline/intake";
 import { enqueue } from "@/server/queue/queue";
 import { newId } from "@/server/security/ids";
 import { documentPrefix, putObject, removePrefix } from "@/server/storage";
+import { emitEvent } from "@/server/webhooks/service";
 
 export const PROCESS_JOB = "document.process";
 
@@ -187,6 +189,7 @@ export async function approveDocument(
     })
     .where(eq(documents.id, doc.id))
     .returning();
+  await emitEvent(organizationId, "document.approved", { document: toApiDocument(row!) });
   return row!;
 }
 
