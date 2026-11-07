@@ -13,7 +13,8 @@ Invoice and receipt extraction for finance teams: upload PDFs, photos or scans, 
 | ![Landing page](docs/screenshots/landing.png)                                     | ![Pricing](docs/screenshots/pricing.png)                           |
 | ![Dashboard](docs/screenshots/dashboard.png)                                      | ![Documents list with bulk export](docs/screenshots/documents.png) |
 | ![Review of a skewed, noisy scan read with OCR](docs/screenshots/review-scan.png) | ![API keys](docs/screenshots/api-keys.png)                         |
-| ![Webhook endpoints and delivery log](docs/screenshots/webhooks.png)              | ![Billing after upgrading](docs/screenshots/billing.png)           |
+| ![Webhook endpoints and delivery log](docs/screenshots/webhooks.png)              | ![Simulated Stripe Checkout](docs/screenshots/checkout.png)        |
+| ![Billing after upgrading](docs/screenshots/billing.png)                          |                                                                    |
 
 ## Features
 
@@ -123,11 +124,14 @@ A banner in the app says which parts are simulated.
 | `FAKE_STRIPE_WEBHOOK_SECRET`                                                              | derived from the auth secret | Signs the fake provider's in-process events (tests only)                 |
 | `EMAIL_PROVIDER`                                                                          | `dev`                        | `dev` or `resend`                                                        |
 | `RESEND_API_KEY`, `EMAIL_FROM`                                                            |                              | Real email                                                               |
+| `AUTH_RATE_LIMIT`                                                                         | `on` in production           | Rate limits on sign-in, magic links and sign-up                          |
 | `DEV_MAILBOX_PUBLIC`                                                                      | `false`                      | Expose `/dev/mailbox` on a production server (it shows sign-in links)    |
 | `MAX_UPLOAD_MB`, `MAX_PAGES_PER_DOCUMENT`                                                 | `10`, `20`                   | Upload limits                                                            |
 | `QUEUE_CONCURRENCY`, `QUEUE_POLL_MS`                                                      | `2`, `750`                   | Worker tuning                                                            |
 | `WEBHOOK_ALLOW_PRIVATE_URLS`                                                              | `true` in dev                | Allow localhost/private webhook targets                                  |
 | `OCR_CACHE_DIR`, `OCR_LANG_PATH`                                                          | `.cache/tesseract`           | OCR data                                                                 |
+
+Scripts read a few more: `SEED_EMAIL` and `SEED_PASSWORD` for `npm run seed`, and `WEBHOOK_RECEIVER_PORT` (default `3213`) and `WEBHOOK_SECRET` (to verify signatures from the start; the e2e tests set it over HTTP instead) for `npm run webhook:receiver`.
 
 ## Tests
 
@@ -136,6 +140,7 @@ npm run lint
 npm run typecheck
 npm test                 # Vitest: unit + integration
 npm run accuracy         # field-level accuracy of the extractor on samples/
+npm run debug:layout -- samples/cafe-lumen-receipt.pdf   # the lines and columns the extractor sees
 npx playwright install chromium   # once, or set PW_CHANNEL=chrome to use installed Chrome
 npm run e2e              # builds, starts the app and the webhook receiver, runs Playwright
 npm run screenshots      # regenerates docs/screenshots from an empty .data/screenshots
@@ -152,7 +157,7 @@ src/app            routes: marketing, auth, the app, simulated Stripe pages, API
 src/components     UI: review workspace, preview with highlights, tables, forms
 src/lib            shared types, validation, money, plans
 src/server         pipeline, queue, documents, webhooks, billing, auth, db
-scripts            sample generator, accuracy report, seed, webhook receiver
+scripts            sample generator, accuracy report, seed, webhook receiver, layout debugger
 samples            12 fictional documents with ground-truth JSON
 tests              unit, integration, e2e, screenshots
 drizzle, drizzle-pg  SQL migrations for SQLite and Postgres

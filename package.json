@@ -24,6 +24,7 @@
     "seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
     "samples": "tsx --env-file-if-exists=.env scripts/samples/generate.ts",
     "accuracy": "tsx --env-file-if-exists=.env scripts/accuracy.ts",
+    "debug:layout": "tsx --env-file-if-exists=.env scripts/debug-layout.ts",
     "webhook:receiver": "tsx --env-file-if-exists=.env scripts/webhook-receiver.ts"
   },
   "dependencies": {

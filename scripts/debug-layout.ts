@@ -1,4 +1,4 @@
-/** Prints the text lines and column segments the pipeline sees for one file: npx tsx scripts/debug-layout.ts <file> */
+/** Prints the text lines and column segments the pipeline sees for one file: npm run debug:layout -- <file> */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { readLayout } from "../src/server/pipeline/process";
@@ -7,7 +7,7 @@ import { terminateOcr } from "../src/server/pipeline/text/ocr";
 
 async function main() {
   const file = process.argv[2];
-  if (!file) throw new Error("Usage: tsx scripts/debug-layout.ts <file>");
+  if (!file) throw new Error("Usage: npm run debug:layout -- <file>");
   const bytes = await readFile(path.resolve(file));
   const type = sniffType(bytes);
   if (!type) throw new Error("Not a PDF, PNG or JPG");
