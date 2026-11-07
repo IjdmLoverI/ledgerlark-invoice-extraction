@@ -1,0 +1,59 @@
+# Billing
+
+Plans live in `src/lib/plans.ts`:
+
+| Plan     | Price     | Pages / month | Webhook endpoints | Notes                 |
+| -------- | --------- | ------------- | ----------------- | --------------------- |
+| Free     | $0        | 50            | 1                 | up to 3 people        |
+| Pro      | $29/month | 1,000         | 5                 |                       |
+| Business | $99/month | 5,000         | 100               | priority in the queue |
+
+## How it fits together
+
+```mermaid
+sequenceDiagram
+  participant U as Owner
+  participant App as Ledgerlark
+  participant P as Billing provider (Stripe or fake)
+  participant H as receiveBillingWebhook()
+  U->>App: Upgrade to Pro
+  App->>P: create Checkout session (client_reference_id = workspace)
+  P-->>U: hosted checkout page
+  U->>P: pay / confirm
+  P->>H: checkout.session.completed (signed)
+  P->>H: customer.subscription.created (signed)
+  H->>App: verify signature, dedupe by event id, ignore stale events, upsert subscription
+  App-->>U: quota and plan updated
+```
+
+- `src/server/billing/events.ts` is the only place that changes a subscription. It verifies the `Stripe-Signature` header with `Stripe.webhooks.constructEvent`, records every event id in `billing_events` (redeliveries are no-ops), and refuses to apply an event older than the last one it applied (Stripe does not guarantee order).
+- Plans are mapped from the **price id** on the subscription item, never from metadata a client could set.
+- The billing period comes from the subscription item (`items.data[0].current_period_start/end`), where current Stripe API versions put it.
+- `active`, `trialing` and `past_due` keep paid limits (dunning grace); `canceled`, `unpaid` and `incomplete` fall back to Free.
+- Quota (`src/server/billing/quota.ts`): pages are reserved at upload time and released if a document fails permanently. Paid plans meter by billing period, Free by calendar month (UTC). Uploads over the limit fail with HTTP 402 `quota_exceeded`.
+
+## Demo mode (`BILLING_PROVIDER=fake`)
+
+- **Checkout** opens `/billing/fake-checkout/<id>`, a clearly labelled stand-in for Stripe Checkout that asks for no payment details.
+- Confirming builds Stripe-shaped `checkout.session.completed` and `customer.subscription.created` events, signs them with `Stripe.webhooks.generateTestHeaderString` and `FAKE_STRIPE_WEBHOOK_SECRET`, and passes them to the same `receiveBillingWebhook()` the real `/api/billing/webhook` route uses. Signature verification is not skipped.
+- **Customer Portal** opens `/billing/fake-portal`, where you can switch plans, cancel at period end, resume, simulate a failed payment (`past_due`) or cancel immediately. Each button sends the event Stripe would send.
+
+## Real Stripe (test mode)
+
+The owner of the deployment does this; nothing here creates accounts.
+
+1. In the Stripe Dashboard (test mode) create a product "Ledgerlark" with two monthly prices: $29 (Pro) and $99 (Business). Copy the price ids.
+2. Developers → API keys: copy the test secret key (`sk_test_…`).
+3. Developers → Webhooks → Add endpoint: `https://<your-domain>/api/billing/webhook` with events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`. Copy the signing secret (`whsec_…`).
+4. Settings → Billing → Customer portal: enable plan switching between the two prices and cancellation.
+5. Set the environment:
+
+   ```env
+   BILLING_PROVIDER=stripe
+   STRIPE_SECRET_KEY=sk_test_...
+   STRIPE_WEBHOOK_SECRET=whsec_...
+   STRIPE_PRICE_PRO=price_...
+   STRIPE_PRICE_BUSINESS=price_...
+   ```
+
+For local testing with real Stripe, forward events with the Stripe CLI (`stripe listen --forward-to localhost:3203/api/billing/webhook`) and use its printed `whsec_…` as `STRIPE_WEBHOOK_SECRET`. The test card `4242 4242 4242 4242` works in Checkout's test mode.
