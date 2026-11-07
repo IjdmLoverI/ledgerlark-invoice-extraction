@@ -97,7 +97,10 @@ export default async function BillingPage({ searchParams }: PageProps<"/app/bill
             <p className="text-sm text-muted">
               {usage.remaining === 0
                 ? "Uploads are paused until the next period or an upgrade."
-                : `${usage.remaining.toLocaleString("en-US")} pages left.`}
+                : `${usage.remaining.toLocaleString("en-US")} pages left.`}{" "}
+              {paid
+                ? "The count starts again with each billing period, including a new plan's first one."
+                : "The count starts again on the 1st of each month (UTC)."}
             </p>
           </div>
         </Card>
@@ -112,12 +115,16 @@ export default async function BillingPage({ searchParams }: PageProps<"/app/bill
           currentPlan={usage.plan}
           renderAction={(plan) => {
             if (plan === usage.plan)
-              return <p className="text-center text-sm font-medium text-muted">Your current plan</p>;
+              return (
+                <p className="flex h-10 items-center justify-center rounded-lg bg-sunken text-sm font-medium text-muted">
+                  Your current plan
+                </p>
+              );
             if (!manage) return null;
             if (plan === "free") {
               return paid && sub?.customerId ? (
                 <form action={openPortalAction}>
-                  <SubmitButton variant="ghost" className="w-full" pendingLabel="Opening…">
+                  <SubmitButton variant="secondary" className="w-full" pendingLabel="Opening…">
                     Downgrade in portal
                   </SubmitButton>
                 </form>

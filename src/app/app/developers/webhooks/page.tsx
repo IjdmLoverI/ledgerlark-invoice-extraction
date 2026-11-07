@@ -43,8 +43,8 @@ export default async function WebhooksPage() {
       <div>
         <h1 className="text-2xl font-semibold">Webhooks</h1>
         <p className="mt-1 text-sm text-muted">
-          Ledgerlark POSTs a signed JSON event when a document is processed or approved. Failed deliveries are retried
-          up to 6 times over about 45 minutes.{" "}
+          Ledgerlark POSTs a signed JSON event when a document is processed or approved. Each event gets up to 6
+          delivery attempts (5 retries) over about 43 minutes.{" "}
           <Link href="/docs/api#webhooks" className="font-medium text-brand hover:underline">
             Verifying signatures
           </Link>

@@ -63,18 +63,21 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       >
         Skip to content
       </a>
-      <aside className="hidden border-r border-line bg-surface lg:flex lg:h-screen lg:flex-col lg:sticky lg:top-0">
-        <div className="px-5 pt-5">
-          <Logo href="/app" />
-        </div>
-        <div className="mt-6 px-4">
-          <OrgSwitcher current={ctx.organization.id} options={ctx.memberships} />
-        </div>
-        <div className="mt-4 flex-1 overflow-y-auto px-3">
-          <AppNav />
-        </div>
-        <div className="border-t border-line p-4">{account}</div>
-      </aside>
+      {/* The column paints the full page height; the sidebar inside it stays one screen tall and sticky. */}
+      <div className="hidden border-r border-line bg-surface lg:block">
+        <aside className="sticky top-0 flex h-screen flex-col">
+          <div className="px-5 pt-5">
+            <Logo href="/app" />
+          </div>
+          <div className="mt-6 px-4">
+            <OrgSwitcher current={ctx.organization.id} options={ctx.memberships} />
+          </div>
+          <div className="mt-4 flex-1 overflow-y-auto px-3">
+            <AppNav />
+          </div>
+          <div className="border-t border-line p-4">{account}</div>
+        </aside>
+      </div>
 
       <header className="relative flex h-16 items-center justify-between border-b border-line bg-surface px-4 lg:hidden">
         <Logo href="/app" />

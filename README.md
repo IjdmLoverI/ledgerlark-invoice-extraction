@@ -38,7 +38,7 @@ Invoice and receipt extraction for finance teams: upload PDFs, photos or scans, 
 
 - API keys: shown once, stored as a keyed hash, scoped (`documents:read`, `documents:write`), revocable, rate limited.
 - `POST /api/v1/documents`, `GET /api/v1/documents`, `GET /api/v1/documents/:id`; an OpenAPI 3.1 spec at `/api/v1/openapi.json` and a docs page at `/docs/api`.
-- `document.processed`, `document.approved` and `document.failed` webhooks, HMAC-SHA256 signed, retried 6 times with backoff, with a delivery log, redelivery and test events. A local receiver (`npm run webhook:receiver`, port 3213) for trying it out.
+- `document.processed`, `document.approved` and `document.failed` webhooks, HMAC-SHA256 signed, up to 6 delivery attempts (5 retries with backoff, about 43 minutes), with a delivery log, redelivery and test events. A local receiver (`npm run webhook:receiver`, port 3213) for trying it out.
 
 **Accounts and billing**
 
