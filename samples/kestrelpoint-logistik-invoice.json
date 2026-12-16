@@ -1,0 +1,35 @@
+{
+  "file": "kestrelpoint-logistik-invoice.pdf",
+  "note": "Fictional sample for the Ledgerlark demo; values are exact by construction.",
+  "documentType": "invoice",
+  "vendorName": "Kestrelpoint Logistik GmbH",
+  "invoiceNumber": "KL-48213",
+  "issueDate": "2026-10-02",
+  "dueDate": "2026-10-16",
+  "currency": "EUR",
+  "subtotal": 1138.6,
+  "tax": 216.33,
+  "total": 1354.93,
+  "vatId": "DE318274650",
+  "iban": "DE58123456780123456789",
+  "lineItems": [
+    {
+      "description": "Pallet transport Hamburg - Bremen",
+      "quantity": 6,
+      "unitPrice": 142.5,
+      "amount": 855
+    },
+    {
+      "description": "Warehouse storage (pallet weeks)",
+      "quantity": 24,
+      "unitPrice": 7.8,
+      "amount": 187.2
+    },
+    {
+      "description": "Fuel surcharge",
+      "quantity": 1,
+      "unitPrice": 96.4,
+      "amount": 96.4
+    }
+  ]
+}

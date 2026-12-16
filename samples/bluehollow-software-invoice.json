@@ -1,0 +1,29 @@
+{
+  "file": "bluehollow-software-invoice.pdf",
+  "note": "Fictional sample for the Ledgerlark demo; values are exact by construction.",
+  "documentType": "invoice",
+  "vendorName": "Bluehollow Software Ltd",
+  "invoiceNumber": "BH-2026-1007",
+  "issueDate": "2026-10-01",
+  "dueDate": "2026-10-15",
+  "currency": "USD",
+  "subtotal": 617,
+  "tax": 0,
+  "total": 617,
+  "vatId": "IE6388047V",
+  "iban": null,
+  "lineItems": [
+    {
+      "description": "Team plan, 12 seats (October)",
+      "quantity": 12,
+      "unitPrice": 39,
+      "amount": 468
+    },
+    {
+      "description": "Priority support add-on",
+      "quantity": 1,
+      "unitPrice": 149,
+      "amount": 149
+    }
+  ]
+}

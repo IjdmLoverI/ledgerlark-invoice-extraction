@@ -1,0 +1,35 @@
+{
+  "file": "moorfield-print-invoice.pdf",
+  "note": "Fictional sample for the Ledgerlark demo; values are exact by construction.",
+  "documentType": "invoice",
+  "vendorName": "Moorfield Print Co.",
+  "invoiceNumber": "MP-7731",
+  "issueDate": "2026-09-29",
+  "dueDate": "2026-10-29",
+  "currency": "GBP",
+  "subtotal": 855,
+  "tax": 171,
+  "total": 1026,
+  "vatId": "GB284611930",
+  "iban": "GB16MOOR40051512345678",
+  "lineItems": [
+    {
+      "description": "A2 posters, 170gsm silk",
+      "quantity": 150,
+      "unitPrice": 2.4,
+      "amount": 360
+    },
+    {
+      "description": "Programme booklets, 24pp",
+      "quantity": 400,
+      "unitPrice": 1.15,
+      "amount": 460
+    },
+    {
+      "description": "Delivery to venue",
+      "quantity": 1,
+      "unitPrice": 35,
+      "amount": 35
+    }
+  ]
+}

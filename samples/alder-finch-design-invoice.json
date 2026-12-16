@@ -1,0 +1,41 @@
+{
+  "file": "alder-finch-design-invoice.pdf",
+  "note": "Fictional sample for the Ledgerlark demo; values are exact by construction.",
+  "documentType": "invoice",
+  "vendorName": "Alder & Finch Design Studio",
+  "invoiceNumber": "AF-2026-0142",
+  "issueDate": "2026-10-14",
+  "dueDate": "2026-11-13",
+  "currency": "USD",
+  "subtotal": 3610,
+  "tax": 297.83,
+  "total": 3907.83,
+  "vatId": null,
+  "iban": null,
+  "lineItems": [
+    {
+      "description": "Brand workshop (half day)",
+      "quantity": 1,
+      "unitPrice": 1200,
+      "amount": 1200
+    },
+    {
+      "description": "Logo refinement rounds",
+      "quantity": 3,
+      "unitPrice": 350,
+      "amount": 1050
+    },
+    {
+      "description": "Packaging mock-ups",
+      "quantity": 4,
+      "unitPrice": 180,
+      "amount": 720
+    },
+    {
+      "description": "Style guide PDF",
+      "quantity": 1,
+      "unitPrice": 640,
+      "amount": 640
+    }
+  ]
+}

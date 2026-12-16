@@ -1,0 +1,23 @@
+{
+  "file": "juniper-street-parking-receipt.png",
+  "note": "Fictional sample for the Ledgerlark demo; values are exact by construction.",
+  "documentType": "receipt",
+  "vendorName": "Juniper Street Parking",
+  "invoiceNumber": "JP-31877",
+  "issueDate": "2026-10-27",
+  "dueDate": null,
+  "currency": "USD",
+  "subtotal": 15,
+  "tax": 1.2,
+  "total": 16.2,
+  "vatId": null,
+  "iban": null,
+  "lineItems": [
+    {
+      "description": "Parking 3 hours",
+      "quantity": 1,
+      "unitPrice": 15,
+      "amount": 15
+    }
+  ]
+}
