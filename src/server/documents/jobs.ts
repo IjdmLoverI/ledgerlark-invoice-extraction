@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { extractionToData } from "@/lib/invoice";
 import { validateInvoice } from "@/lib/validation";
+import { toApiDocument } from "@/server/api/serialize";
 import { releasePages } from "@/server/billing/quota";
 import { db } from "@/server/db";
 import { documentLayouts, documents } from "@/server/db/schema";
@@ -8,6 +9,7 @@ import type { AcceptedMime } from "@/server/pipeline/intake";
 import { runPipeline } from "@/server/pipeline/process";
 import { defineJob, PermanentJobError } from "@/server/queue/queue";
 import { getObject, pageImageKey, putObject } from "@/server/storage";
+import { emitEvent } from "@/server/webhooks/service";
 import { PROCESS_JOB } from "./service";
 
 async function loadDocument(documentId: string) {
@@ -42,7 +44,7 @@ export async function processDocument(documentId: string, attempt = 1, maxAttemp
       .insert(documentLayouts)
       .values({ documentId: doc.id, layout: result.layout })
       .onConflictDoUpdate({ target: documentLayouts.documentId, set: { layout: result.layout, createdAt: now } });
-    await db()
+    const [updated] = await db()
       .update(documents)
       .set({
         status: "needs_review",
@@ -55,6 +57,7 @@ export async function processDocument(documentId: string, attempt = 1, maxAttemp
       })
       .where(eq(documents.id, doc.id))
       .returning();
+    await emitEvent(doc.organizationId, "document.processed", { document: toApiDocument(updated!) });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const willRetry = attempt < maxAttempts && !(error as { permanent?: boolean }).permanent;
@@ -74,6 +77,7 @@ async function markFailed(documentId: string) {
   const doc = await loadDocument(documentId);
   if (!doc) return;
   await releasePages(doc.id);
+  await emitEvent(doc.organizationId, "document.failed", { document: toApiDocument(doc) });
 }
 
 export function registerDocumentJobs() {
