@@ -1,0 +1,79 @@
+# Architecture
+
+Ledgerlark is one Next.js 16 app (App Router) with an in-process job queue. There is no separate worker service: the queue loop starts in `src/instrumentation.ts` when the Node server boots and stores its state in the database, so jobs survive restarts.
+
+```mermaid
+flowchart TB
+  subgraph Browser
+    UI[Dashboard, review screen,<br/>developers, billing]
+  end
+  subgraph Clients
+    API[ERP / scripts<br/>Bearer llk_…]
+  end
+  subgraph Next.js server
+    RSC[Server components<br/>+ server actions]
+    RH[Route handlers<br/>/api/documents, /api/v1/*,<br/>/api/auth/*, /api/billing/webhook]
+    Q[Job queue worker<br/>document.process<br/>webhook.deliver]
+    PIPE[Pipeline<br/>pdf.js · Tesseract · extractor · validation]
+  end
+  DB[(SQLite via Drizzle<br/>Postgres-ready)]
+  FS[(Local storage<br/>originals + page renders)]
+  LLM[Claude / OpenAI<br/>optional]
+  STRIPE[Stripe<br/>or fake provider]
+  HOOK[Customer webhook<br/>endpoints]
+  MAIL[Resend<br/>or dev mailbox]
+
+  UI --> RSC
+  UI --> RH
+  API --> RH
+  RSC --> DB
+  RH --> DB
+  RH --> FS
+  RH -- enqueue --> DB
+  Q -- claim --> DB
+  Q --> PIPE
+  PIPE --> FS
+  PIPE --> LLM
+  Q -- signed POST --> HOOK
+  STRIPE -- signed events --> RH
+  RSC --> STRIPE
+  RSC --> MAIL
+```
+
+## Code map
+
+| Path                                    | What lives there                                                                                                 |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `src/app/(marketing)`                   | Landing, pricing, API docs (rendered from the OpenAPI document)                                                  |
+| `src/app/(auth)`                        | Sign-in (password or magic link), sign-up, invitation acceptance, server actions                                 |
+| `src/app/app`                           | The signed-in product: dashboard, documents, review, developers, billing, members                                |
+| `src/app/billing`                       | Simulated Stripe Checkout and Customer Portal pages (fake provider only)                                         |
+| `src/app/api`                           | Route handlers: Better Auth, dashboard upload, file/page streaming, export, public API v1, Stripe webhook        |
+| `src/lib`                               | Code shared with the browser: invoice types and Zod schemas, validation, money, IBAN/VAT, plans, layout geometry |
+| `src/server/pipeline`                   | Intake, PDF text and rendering, OCR, extractors, locating values, accuracy evaluation                            |
+| `src/server/documents`                  | Document service, processing job, exports, sample import                                                         |
+| `src/server/queue`                      | Durable job queue on the `jobs` table                                                                            |
+| `src/server/webhooks`                   | Endpoints, event fan-out, HMAC signing, delivery with retries, SSRF guard                                        |
+| `src/server/billing`                    | Quota, Stripe and fake providers, the webhook event handler                                                      |
+| `src/server/api`, `src/server/api-keys` | Bearer auth, scopes, rate limiting, serialisers, OpenAPI                                                         |
+| `src/server/auth`                       | Better Auth config (email + password, magic link, organizations), session context, roles                         |
+| `src/server/db`                         | Drizzle schema (SQLite) and the Postgres mirror                                                                  |
+
+## Multi-tenancy and roles
+
+Every row that belongs to a customer carries `organization_id`, and every service function takes the organisation id from the session (or the API key), never from the request body. Roles:
+
+| Action                                                         | Member | Admin | Owner |
+| -------------------------------------------------------------- | :----: | :---: | :---: |
+| Upload, review, approve, export                                |   ✓    |   ✓   |   ✓   |
+| Delete documents, manage API keys and webhooks, invite members |        |   ✓   |   ✓   |
+| Change the plan                                                |        |       |   ✓   |
+
+## Security notes
+
+- Uploads are typed by magic bytes, size- and page-limited, stored under generated keys, and served back with `nosniff` and a sandboxing CSP.
+- API keys: 238 bits of randomness, stored as HMAC-SHA256 with a server-side pepper, scoped, revocable, rate limited per key.
+- Webhook secrets are encrypted at rest (AES-256-GCM) because they must be read back to sign. Webhook URLs are checked against private and loopback ranges at save time and again after DNS resolution at delivery time (allowed in local development).
+- Stripe events are signature-verified on the raw body, deduplicated by event id and ordered by `created`.
+- Cookie-authenticated POST routes check `Origin`; server actions get Next's built-in origin check. CSV exports defuse formula injection.
+- Document text is passed to the LLM as data inside `<document>` tags with an instruction to ignore embedded instructions; output is schema-constrained.
