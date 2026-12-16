@@ -44,6 +44,12 @@ describe("parseNumber", () => {
     expect(parseNumber("5.5")).toBe(5.5);
     expect(parseNumber("2in")).toBeNull();
   });
+
+  it("keeps unit prices with three decimals instead of reading them as thousands", () => {
+    expect(parseNumber("0.125")).toBe(0.125);
+    expect(parseNumber("€ 0,125")).toBe(0.125);
+    expect(parseNumber("1.459", { ambiguous: "decimal" })).toBe(1.459);
+  });
 });
 
 describe("parseIdentifier", () => {

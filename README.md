@@ -13,7 +13,8 @@ Invoice and receipt extraction for finance teams: upload PDFs, photos or scans, 
 | ![Landing page](docs/screenshots/landing.png)                                     | ![Pricing](docs/screenshots/pricing.png)                           |
 | ![Dashboard](docs/screenshots/dashboard.png)                                      | ![Documents list with bulk export](docs/screenshots/documents.png) |
 | ![Review of a skewed, noisy scan read with OCR](docs/screenshots/review-scan.png) | ![API keys](docs/screenshots/api-keys.png)                         |
-| ![Webhook endpoints and delivery log](docs/screenshots/webhooks.png)              | ![Billing after upgrading](docs/screenshots/billing.png)           |
+| ![Webhook endpoints and delivery log](docs/screenshots/webhooks.png)              | ![Simulated Stripe Checkout](docs/screenshots/checkout.png)        |
+| ![Billing after upgrading](docs/screenshots/billing.png)                          |                                                                    |
 
 ## Features
 
@@ -37,13 +38,13 @@ Invoice and receipt extraction for finance teams: upload PDFs, photos or scans, 
 
 - API keys: shown once, stored as a keyed hash, scoped (`documents:read`, `documents:write`), revocable, rate limited.
 - `POST /api/v1/documents`, `GET /api/v1/documents`, `GET /api/v1/documents/:id`; an OpenAPI 3.1 spec at `/api/v1/openapi.json` and a docs page at `/docs/api`.
-- `document.processed`, `document.approved` and `document.failed` webhooks, HMAC-SHA256 signed, retried 6 times with backoff, with a delivery log, redelivery and test events. A local receiver (`npm run webhook:receiver`, port 3213) for trying it out.
+- `document.processed`, `document.approved` and `document.failed` webhooks, HMAC-SHA256 signed, up to 6 delivery attempts (5 retries with backoff, about 43 minutes), with a delivery log, redelivery and test events. A local receiver (`npm run webhook:receiver`, port 3213) for trying it out.
 
 **Accounts and billing**
 
-- Better Auth: email + password and magic links; in demo mode email goes to a dev mailbox page.
+- Better Auth: email + password with email confirmation, and magic links; in demo mode email goes to a dev mailbox page. API keys, webhooks and invitations need a confirmed address.
 - Organisations with owners, admins and members, invitations by email, several workspaces per user.
-- Plans Free / Pro / Business with monthly page quotas and a usage meter. Stripe Checkout, Customer Portal and a signature-verified webhook handler; a fake provider simulates Checkout and the Portal locally and sends correctly signed events through the same handler.
+- Plans Free / Pro / Business with monthly page quotas and a usage meter. Stripe Checkout, Customer Portal and a signature-verified webhook handler; a fake provider simulates Checkout and the Portal locally and sends correctly signed events through the same handler, in-process (the public webhook route only exists with real Stripe).
 
 ## Architecture
 
@@ -88,6 +89,8 @@ To watch webhooks arrive, run the receiver in a second terminal and add `http://
 npm run webhook:receiver
 ```
 
+A production server (`npm run build && npm run start`) refuses to start without `APP_URL` and `BETTER_AUTH_SECRET`, also on localhost; put both in `.env` first.
+
 The SQLite database and uploads live in `.data/`, OCR language data is cached in `.cache/` (both gitignored). Delete `.data/` to start over.
 
 ## Demo mode and real providers
@@ -107,10 +110,10 @@ A banner in the app says which parts are simulated.
 
 | Variable                                                                                  | Default                      | Purpose                                                                  |
 | ----------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------ |
-| `APP_URL`                                                                                 | `http://localhost:3203`      | Public URL (links in emails, Stripe redirects)                           |
+| `APP_URL`                                                                                 | `http://localhost:3203`      | Public URL (links in emails, Stripe redirects); required in production   |
 | `DATABASE_URL`                                                                            | `file:./.data/ledgerlark.db` | SQLite file ([Postgres](docs/postgres.md))                               |
 | `DATA_DIR`                                                                                | `./.data`                    | Uploads and page renders                                                 |
-| `BETTER_AUTH_SECRET`                                                                      | dev value                    | Session signing; required outside localhost                              |
+| `BETTER_AUTH_SECRET`                                                                      | dev value                    | Session signing and key derivation; required in production               |
 | `EXTRACTOR`                                                                               | `auto`                       | `auto`, `demo`, `anthropic` or `openai`                                  |
 | `ANTHROPIC_API_KEY`                                                                       |                              | Enables Claude                                                           |
 | `LLM_MODEL`                                                                               | `claude-opus-5-5`            | Use `claude-sonnet-5-5` or `claude-haiku-5-5` for lower cost and latency |
@@ -118,14 +121,17 @@ A banner in the app says which parts are simulated.
 | `OPENAI_API_KEY`, `OPENAI_MODEL`                                                          | `gpt-5.5`                    | Optional OpenAI extractor                                                |
 | `BILLING_PROVIDER`                                                                        | `fake`                       | `fake` or `stripe`                                                       |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_BUSINESS` |                              | Stripe test mode                                                         |
-| `FAKE_STRIPE_WEBHOOK_SECRET`                                                              | demo value                   | Signs the fake provider's events                                         |
+| `FAKE_STRIPE_WEBHOOK_SECRET`                                                              | derived from the auth secret | Signs the fake provider's in-process events (tests only)                 |
 | `EMAIL_PROVIDER`                                                                          | `dev`                        | `dev` or `resend`                                                        |
 | `RESEND_API_KEY`, `EMAIL_FROM`                                                            |                              | Real email                                                               |
-| `DEV_MAILBOX_PUBLIC`                                                                      | `false`                      | Expose `/dev/mailbox` on a deployed site (it shows sign-in links)        |
+| `AUTH_RATE_LIMIT`                                                                         | `on` in production           | Rate limits on sign-in, magic links and sign-up                          |
+| `DEV_MAILBOX_PUBLIC`                                                                      | `false`                      | Expose `/dev/mailbox` on a production server (it shows sign-in links)    |
 | `MAX_UPLOAD_MB`, `MAX_PAGES_PER_DOCUMENT`                                                 | `10`, `20`                   | Upload limits                                                            |
 | `QUEUE_CONCURRENCY`, `QUEUE_POLL_MS`                                                      | `2`, `750`                   | Worker tuning                                                            |
 | `WEBHOOK_ALLOW_PRIVATE_URLS`                                                              | `true` in dev                | Allow localhost/private webhook targets                                  |
 | `OCR_CACHE_DIR`, `OCR_LANG_PATH`                                                          | `.cache/tesseract`           | OCR data                                                                 |
+
+Scripts read a few more: `SEED_EMAIL` and `SEED_PASSWORD` for `npm run seed`, and `WEBHOOK_RECEIVER_PORT` (default `3213`) and `WEBHOOK_SECRET` (to verify signatures from the start; the e2e tests set it over HTTP instead) for `npm run webhook:receiver`.
 
 ## Tests
 
@@ -134,9 +140,10 @@ npm run lint
 npm run typecheck
 npm test                 # Vitest: unit + integration
 npm run accuracy         # field-level accuracy of the extractor on samples/
+npm run debug:layout -- samples/cafe-lumen-receipt.pdf   # the lines and columns the extractor sees
 npx playwright install chromium   # once, or set PW_CHANNEL=chrome to use installed Chrome
 npm run e2e              # builds, starts the app and the webhook receiver, runs Playwright
-npm run screenshots      # regenerates docs/screenshots
+npm run screenshots      # regenerates docs/screenshots from an empty .data/screenshots
 ```
 
 - **Unit:** validation, money and identifier parsing, layout and value location, the demo extractor on every sample (accuracy floor), quota, webhook signing, API-key hashing and rate limiting, Stripe event handling (signatures, idempotency, ordering, the fake provider), the Claude and OpenAI extractors with the network mocked, exports (CSV injection, XLSX), the queue, the URL policy, and SQLite/Postgres schema parity.
@@ -150,7 +157,7 @@ src/app            routes: marketing, auth, the app, simulated Stripe pages, API
 src/components     UI: review workspace, preview with highlights, tables, forms
 src/lib            shared types, validation, money, plans
 src/server         pipeline, queue, documents, webhooks, billing, auth, db
-scripts            sample generator, accuracy report, seed, webhook receiver
+scripts            sample generator, accuracy report, seed, webhook receiver, layout debugger
 samples            12 fictional documents with ground-truth JSON
 tests              unit, integration, e2e, screenshots
 drizzle, drizzle-pg  SQL migrations for SQLite and Postgres

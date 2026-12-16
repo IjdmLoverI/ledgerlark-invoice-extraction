@@ -1,6 +1,6 @@
 import type { FieldSource } from "@/lib/invoice";
 import { type DocumentLayout, type Line, unionBBox } from "@/lib/layout";
-import { parseAmount, toCents } from "@/lib/money";
+import { parseDecimal, toCents } from "@/lib/money";
 
 function squash(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -8,8 +8,10 @@ function squash(text: string): string {
 
 function matchesValue(text: string, value: string | number): boolean {
   if (typeof value === "number") {
-    const amount = parseAmount(text);
-    return amount !== null && toCents(amount) === toCents(value);
+    // "1.459" is 1459 or 1.459 depending on the document; either reading may be the value.
+    return [parseDecimal(text), parseDecimal(text, { ambiguous: "decimal" })].some(
+      (amount) => amount !== null && toCents(amount) === toCents(value),
+    );
   }
   const needle = squash(value);
   return needle.length > 0 && squash(text).includes(needle);

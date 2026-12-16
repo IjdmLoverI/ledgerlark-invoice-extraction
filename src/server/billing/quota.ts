@@ -1,4 +1,4 @@
-import { and, eq, gte, lt, sum } from "drizzle-orm";
+import { and, count, eq, gte, lt, sum } from "drizzle-orm";
 import { PLANS, type PlanId } from "@/lib/plans";
 import { db } from "@/server/db";
 import { subscriptions, usageRecords } from "@/server/db/schema";
@@ -6,6 +6,8 @@ import { newId } from "@/server/security/ids";
 
 /** Statuses that keep paid features on. past_due gets the grace period Stripe's dunning gives. */
 const ENTITLED = new Set(["active", "trialing", "past_due"]);
+/** Stripe retries webhooks for three days; a period that ended longer ago than that was not renewed. */
+const RENEWAL_GRACE_MS = 3 * 24 * 60 * 60_000;
 
 export class QuotaExceededError extends Error {
   constructor(
@@ -26,8 +28,9 @@ export async function getSubscription(organizationId: string): Promise<Subscript
   return row ?? null;
 }
 
-export function effectivePlan(sub: SubscriptionState | null): PlanId {
+export function effectivePlan(sub: SubscriptionState | null, now = new Date()): PlanId {
   if (!sub || !ENTITLED.has(sub.status)) return "free";
+  if (sub.currentPeriodEnd && sub.currentPeriodEnd.getTime() + RENEWAL_GRACE_MS < now.getTime()) return "free";
   return sub.plan;
 }
 
@@ -66,12 +69,14 @@ async function pagesUsed(organizationId: string, start: Date, end: Date): Promis
 
 export async function getUsage(organizationId: string, now = new Date()): Promise<Usage> {
   const sub = await getSubscription(organizationId);
-  const plan = effectivePlan(sub);
+  const plan = effectivePlan(sub, now);
   const { start, end } = usagePeriod(sub, now);
   const used = await pagesUsed(organizationId, start, end);
   const limit = PLANS[plan].pagesPerMonth;
   return { plan, used, limit, remaining: Math.max(0, limit - used), periodStart: start, periodEnd: end };
 }
+
+export type Reservation = Usage & { recordId: string };
 
 /**
  * Checks the quota and records the pages in one step. The SQLite driver is synchronous,
@@ -83,16 +88,29 @@ export async function reservePages(
   documentId: string,
   pages: number,
   now = new Date(),
-): Promise<Usage> {
+): Promise<Reservation> {
   const usage = await getUsage(organizationId, now);
   if (usage.used + pages > usage.limit) throw new QuotaExceededError(usage.used, usage.limit, pages);
-  await db()
-    .insert(usageRecords)
-    .values({ id: newId("use"), organizationId, documentId, pages, createdAt: now });
-  return { ...usage, used: usage.used + pages, remaining: usage.remaining - pages };
+  const recordId = newId("use");
+  await db().insert(usageRecords).values({ id: recordId, organizationId, documentId, pages, createdAt: now });
+  return { ...usage, used: usage.used + pages, remaining: usage.remaining - pages, recordId };
 }
 
-/** Gives pages back when a document could not be processed at all. */
+/** Gives back every page charged for a document, e.g. when its upload could not be stored. */
 export async function releasePages(documentId: string): Promise<void> {
   await db().delete(usageRecords).where(eq(usageRecords.documentId, documentId));
+}
+
+/** Gives back one reservation: the run it paid for failed for good. */
+export async function releaseReservation(recordId: string): Promise<void> {
+  await db().delete(usageRecords).where(eq(usageRecords.id, recordId));
+}
+
+/** Extraction runs charged for a document since `since` (refunded runs are gone). */
+export async function chargedRuns(documentId: string, since: Date): Promise<number> {
+  const [row] = await db()
+    .select({ runs: count() })
+    .from(usageRecords)
+    .where(and(eq(usageRecords.documentId, documentId), gte(usageRecords.createdAt, since)));
+  return row?.runs ?? 0;
 }

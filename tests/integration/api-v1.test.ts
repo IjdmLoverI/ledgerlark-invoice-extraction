@@ -5,6 +5,7 @@ import { GET as getOne } from "@/app/api/v1/documents/[id]/route";
 import { GET as list, POST as upload } from "@/app/api/v1/documents/route";
 import { GET as openapi } from "@/app/api/v1/openapi.json/route";
 import { createApiKey, revokeApiKey } from "@/server/api-keys/service";
+import { deleteDocument } from "@/server/documents/service";
 import { drainQueue } from "@/server/queue/queue";
 import { createUserWithWorkspace, withTempDatabase } from "../support/db";
 
@@ -85,6 +86,29 @@ describe("POST /api/v1/documents → GET /api/v1/documents/:id", () => {
     expect(second.data.map((d: { filename: string }) => d.filename)).toEqual(["a.pdf"]);
     expect(second.has_more).toBe(false);
   });
+
+  it("continues after the cursor's document was deleted, and rejects a forged cursor", async () => {
+    const { organizationId, key } = await setup();
+    const bytes = await readFile(SAMPLE);
+    const ids: string[] = [];
+    for (const name of ["a.pdf", "b.pdf", "c.pdf"]) {
+      const res = await upload(await uploadRequest(key, { name, bytes, type: "application/pdf" }));
+      ids.push((await res.json()).id);
+    }
+    const auth = { headers: { Authorization: `Bearer ${key}` } };
+    const first = await (await list(new Request(`${BASE}/documents?limit=2`, auth))).json();
+    expect(first.data.map((d: { filename: string }) => d.filename)).toEqual(["c.pdf", "b.pdf"]);
+
+    await deleteDocument(organizationId, ids[1]!);
+    const second = await (
+      await list(new Request(`${BASE}/documents?limit=2&cursor=${first.next_cursor}`, auth))
+    ).json();
+    expect(second.data.map((d: { filename: string }) => d.filename)).toEqual(["a.pdf"]);
+
+    const forged = await list(new Request(`${BASE}/documents?cursor=${ids[2]}`, auth));
+    expect(forged.status).toBe(400);
+    expect((await forged.json()).error.code).toBe("invalid_cursor");
+  });
 });
 
 describe("API errors", () => {
@@ -120,6 +144,36 @@ describe("API errors", () => {
     );
     expect(res.status).toBe(415);
     expect((await res.json()).error.code).toBe("unsupported_type");
+  });
+
+  it("413 once the body passes the limit, also for a chunked body without Content-Length", async () => {
+    const { key } = await setup();
+    // Never ends: the handler must stop reading on its own instead of buffering it all.
+    const endless = new ReadableStream<Uint8Array>({
+      pull: (controller) => controller.enqueue(new Uint8Array(256 * 1024)),
+    });
+    const chunked = await upload(
+      new Request(`${BASE}/documents`, {
+        method: "POST",
+        body: endless,
+        duplex: "half",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "multipart/form-data; boundary=x" },
+      } as RequestInit),
+    );
+    expect(chunked.status).toBe(413);
+
+    const declared = await upload(
+      new Request(`${BASE}/documents`, {
+        method: "POST",
+        body: "x",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "multipart/form-data; boundary=x",
+          "Content-Length": String(200 * 1024 * 1024),
+        },
+      }),
+    );
+    expect(declared.status).toBe(413);
   });
 
   it("400 for bad metadata and 404 for another workspace's document", async () => {

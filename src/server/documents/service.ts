@@ -2,16 +2,22 @@ import { and, desc, eq, inArray, like, lt, or, type SQL, sql } from "drizzle-orm
 import { type InvoiceData, InvoiceDataSchema } from "@/lib/invoice";
 import { validateInvoice } from "@/lib/validation";
 import { toApiDocument } from "@/server/api/serialize";
-import { getUsage, releasePages, reservePages } from "@/server/billing/quota";
+import { chargedRuns, getUsage, releasePages, releaseReservation, reservePages } from "@/server/billing/quota";
 import { db } from "@/server/db";
 import { type DocumentStatus, documentLayouts, documents } from "@/server/db/schema";
 import { inspectUpload } from "@/server/pipeline/intake";
-import { enqueue } from "@/server/queue/queue";
+import { enqueue, liveJobs } from "@/server/queue/queue";
 import { newId } from "@/server/security/ids";
 import { documentPrefix, putObject, removePrefix } from "@/server/storage";
 import { emitEvent } from "@/server/webhooks/service";
 
 export const PROCESS_JOB = "document.process";
+export type ProcessJobPayload = { documentId: string; usageId?: string };
+
+/** Extraction runs one document may use per billing period, the upload included. */
+export const MAX_RUNS_PER_DOCUMENT = 5;
+/** Business uploads jump the queue; re-runs wait behind everyone's fresh uploads. */
+const PRIORITY = { business: 10, upload: 0, rerun: -10 } as const;
 
 export type DocumentRow = typeof documents.$inferSelect;
 
@@ -22,6 +28,30 @@ export class DocumentNotFoundError extends Error {
 }
 
 export class InvalidReviewError extends Error {}
+
+export class ReprocessLimitError extends Error {}
+
+export class InvalidCursorError extends Error {
+  constructor() {
+    super("The cursor is not valid. Request the first page again without it.");
+  }
+}
+
+/**
+ * Cursors carry the last row's position (created time and id) rather than just its id, so a
+ * page still continues in the right place after that row was deleted.
+ */
+function encodeCursor(row: { createdAt: Date; id: string }): string {
+  return Buffer.from(`${row.createdAt.getTime()}:${row.id}`).toString("base64url");
+}
+
+function decodeCursor(cursor: string): { createdAt: Date; id: string } {
+  const match = Buffer.from(cursor, "base64url")
+    .toString("utf8")
+    .match(/^(\d{1,15}):([\w-]{1,100})$/);
+  if (!match) throw new InvalidCursorError();
+  return { createdAt: new Date(Number(match[1])), id: match[2]! };
+}
 
 export type CreateDocumentInput = {
   organizationId: string;
@@ -37,7 +67,7 @@ export type CreateDocumentInput = {
 export async function createDocument(input: CreateDocumentInput): Promise<DocumentRow> {
   const inspected = await inspectUpload(input.filename, input.bytes);
   const id = newId("doc");
-  const usage = await reservePages(input.organizationId, id, inspected.pageCount);
+  const reservation = await reservePages(input.organizationId, id, inspected.pageCount);
 
   const storageKey = `${documentPrefix(input.organizationId, id)}/original.${inspected.extension}`;
   try {
@@ -63,8 +93,11 @@ export async function createDocument(input: CreateDocumentInput): Promise<Docume
         updatedAt: now,
       })
       .returning();
-    // Business workspaces jump the processing queue.
-    await enqueue(PROCESS_JOB, { documentId: id }, { maxAttempts: 3, priority: usage.plan === "business" ? 10 : 0 });
+    const payload: ProcessJobPayload = { documentId: id, usageId: reservation.recordId };
+    await enqueue(PROCESS_JOB, payload, {
+      maxAttempts: 3,
+      priority: reservation.plan === "business" ? PRIORITY.business : PRIORITY.upload,
+    });
     return row!;
   } catch (error) {
     await releasePages(id);
@@ -92,7 +125,7 @@ export type ListOptions = {
   status?: DocumentStatus | "all" | "in_progress";
   query?: string;
   limit?: number;
-  /** Id of the last document on the previous page. */
+  /** `nextCursor` of the previous page. */
   cursor?: string | null;
 };
 
@@ -108,18 +141,13 @@ export async function listDocuments(
     conditions.push(or(like(documents.filename, q), sql`${documents.data} LIKE ${q}`)!);
   }
   if (cursor) {
-    const [anchor] = await db()
-      .select({ createdAt: documents.createdAt, id: documents.id })
-      .from(documents)
-      .where(and(eq(documents.id, cursor), eq(documents.organizationId, organizationId)));
-    if (anchor) {
-      conditions.push(
-        or(
-          lt(documents.createdAt, anchor.createdAt),
-          and(eq(documents.createdAt, anchor.createdAt), lt(documents.id, anchor.id)),
-        )!,
-      );
-    }
+    const anchor = decodeCursor(cursor);
+    conditions.push(
+      or(
+        lt(documents.createdAt, anchor.createdAt),
+        and(eq(documents.createdAt, anchor.createdAt), lt(documents.id, anchor.id)),
+      )!,
+    );
   }
   const rows = await db()
     .select()
@@ -129,7 +157,7 @@ export async function listDocuments(
     .limit(limit + 1);
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit);
-  return { rows: page, hasMore, nextCursor: hasMore ? page[page.length - 1]!.id : null };
+  return { rows: page, hasMore, nextCursor: hasMore ? encodeCursor(page[page.length - 1]!) : null };
 }
 
 export async function getDocumentsByIds(organizationId: string, ids: string[]): Promise<DocumentRow[]> {
@@ -150,19 +178,46 @@ function parseReview(data: unknown): InvoiceData {
   return parsed.data;
 }
 
-/** Saves reviewer edits without changing the review state. */
-export async function saveReview(organizationId: string, id: string, data: unknown): Promise<DocumentRow> {
+/** JSON with object keys sorted, so two equal values compare equal whatever their key order. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+}
+
+function sameReview(stored: unknown, review: InvoiceData): boolean {
+  const parsed = InvoiceDataSchema.safeParse(stored);
+  return parsed.success && canonical(parsed.data) === canonical(review);
+}
+
+/**
+ * Saves reviewer edits. Changing the data of an approved document sends it back to review:
+ * the approval (and the document.approved event integrations received) covered the old values.
+ */
+export async function saveReview(
+  organizationId: string,
+  id: string,
+  data: unknown,
+): Promise<{ document: DocumentRow; reopened: boolean }> {
   const doc = await getDocument(organizationId, id);
   if (doc.status !== "needs_review" && doc.status !== "approved") {
     throw new InvalidReviewError("This document has not finished processing.");
   }
   const review = parseReview(data);
+  const reopened = doc.status === "approved" && !sameReview(doc.data, review);
   const [row] = await db()
     .update(documents)
-    .set({ data: review, validation: validateInvoice(review), updatedAt: new Date() })
+    .set({
+      data: review,
+      validation: validateInvoice(review),
+      updatedAt: new Date(),
+      ...(reopened ? { status: "needs_review" as const, approvedAt: null, approvedById: null } : {}),
+    })
     .where(eq(documents.id, doc.id))
     .returning();
-  return row!;
+  return { document: row!, reopened };
 }
 
 export async function approveDocument(
@@ -202,15 +257,37 @@ export async function reopenDocument(organizationId: string, id: string): Promis
     .where(eq(documents.id, doc.id));
 }
 
-/** Runs extraction again (for example after switching extractor). Does not charge pages twice. */
+/**
+ * Runs extraction again (for example after switching extractor). Every run is metered: it
+ * reserves the document's pages again, and the queue refunds that reservation if the run fails.
+ */
 export async function reprocessDocument(organizationId: string, id: string): Promise<void> {
   const doc = await getDocument(organizationId, id);
-  if (doc.status === "queued" || doc.status === "processing") return;
-  await db()
-    .update(documents)
-    .set({ status: "queued", error: null, approvedAt: null, approvedById: null, updatedAt: new Date() })
-    .where(eq(documents.id, doc.id));
-  await enqueue(PROCESS_JOB, { documentId: doc.id }, { maxAttempts: 3 });
+  // Still in the queue: nothing to do. In progress without a job: the job was lost, so start over.
+  if (
+    (doc.status === "queued" || doc.status === "processing") &&
+    (await liveJobs(PROCESS_JOB, "documentId", doc.id)).length > 0
+  ) {
+    return;
+  }
+  const { periodStart } = await getUsage(organizationId);
+  if ((await chargedRuns(doc.id, periodStart)) >= MAX_RUNS_PER_DOCUMENT) {
+    throw new ReprocessLimitError(
+      `This document has been extracted ${MAX_RUNS_PER_DOCUMENT} times this billing period. Upload it again to start over.`,
+    );
+  }
+  const reservation = await reservePages(organizationId, doc.id, doc.pageCount);
+  try {
+    await db()
+      .update(documents)
+      .set({ status: "queued", error: null, approvedAt: null, approvedById: null, updatedAt: new Date() })
+      .where(eq(documents.id, doc.id));
+    const payload: ProcessJobPayload = { documentId: doc.id, usageId: reservation.recordId };
+    await enqueue(PROCESS_JOB, payload, { maxAttempts: 3, priority: PRIORITY.rerun });
+  } catch (error) {
+    await releaseReservation(reservation.recordId);
+    throw error;
+  }
 }
 
 export async function deleteDocument(organizationId: string, id: string): Promise<void> {

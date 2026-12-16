@@ -81,7 +81,8 @@ export function buildOpenApiDocument() {
               name: "cursor",
               in: "query",
               schema: { type: "string" },
-              description: "`next_cursor` from the previous page.",
+              description:
+                "`next_cursor` from the previous page (opaque; it stays valid if that page's documents are deleted).",
             },
             {
               name: "status",
@@ -91,6 +92,7 @@ export function buildOpenApiDocument() {
           ],
           responses: {
             "200": json(ref("DocumentList"), "A page of documents."),
+            "400": error("`invalid_cursor` or `invalid_status`."),
             "401": error("Missing or invalid API key."),
             "403": error("The key lacks the `documents:read` scope."),
           },

@@ -6,6 +6,9 @@ const baseURL = `http://localhost:${port}`;
 /** The app runs as a production build against its own SQLite file, in demo mode. */
 export const serverEnv = {
   APP_URL: baseURL,
+  // `next start` is a production server: it needs a real secret, and the dev mailbox only opens on purpose.
+  BETTER_AUTH_SECRET: "e2e-only-secret-not-used-anywhere-else-2026",
+  DEV_MAILBOX_PUBLIC: "true",
   DATABASE_URL: "file:./.data/e2e/ledgerlark.db",
   DATA_DIR: "./.data/e2e",
   EXTRACTOR: "demo",
@@ -16,20 +19,24 @@ export const serverEnv = {
   QUEUE_POLL_MS: "300",
 };
 
+export const startCommand = process.env.E2E_SKIP_BUILD ? "npm run start" : "npm run build && npm run start";
+
+export const webhookReceiver = {
+  command: "npm run webhook:receiver",
+  url: "http://localhost:3213/health",
+  reuseExistingServer: !process.env.CI,
+  timeout: 60_000,
+};
+
 export const webServers = [
   {
-    command: process.env.E2E_SKIP_BUILD ? "npm run start" : "npm run build && npm run start",
+    command: startCommand,
     url: baseURL,
     env: serverEnv,
     reuseExistingServer: !process.env.CI,
     timeout: 300_000,
   },
-  {
-    command: "npm run webhook:receiver",
-    url: "http://localhost:3213/health",
-    reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
-  },
+  webhookReceiver,
 ];
 
 export default defineConfig({

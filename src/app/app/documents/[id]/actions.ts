@@ -3,21 +3,23 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePermission } from "@/server/auth/session";
+import { QuotaExceededError } from "@/server/billing/quota";
 import {
   approveDocument,
   deleteDocument,
   InvalidReviewError,
   reopenDocument,
+  ReprocessLimitError,
   reprocessDocument,
   saveReview,
 } from "@/server/documents/service";
 
-export type ReviewResult = { ok: true } | { ok: false; error: string };
+export type ReviewResult = { ok: true; reopened?: boolean } | { ok: false; error: string };
 
-async function guarded(run: () => Promise<void>): Promise<ReviewResult> {
+async function guarded(run: () => Promise<void | { reopened: boolean }>): Promise<ReviewResult> {
   try {
-    await run();
-    return { ok: true };
+    const outcome = await run();
+    return { ok: true, reopened: outcome?.reopened ?? false };
   } catch (error) {
     if (error instanceof InvalidReviewError) return { ok: false, error: error.message };
     throw error;
@@ -27,9 +29,12 @@ async function guarded(run: () => Promise<void>): Promise<ReviewResult> {
 export async function saveReviewAction(documentId: string, data: unknown): Promise<ReviewResult> {
   const ctx = await requirePermission("documents.review");
   const result = await guarded(async () => {
-    await saveReview(ctx.organization.id, documentId, data);
+    const { reopened } = await saveReview(ctx.organization.id, documentId, data);
+    return { reopened };
   });
-  revalidatePath(`/app/documents/${documentId}`);
+  // A reopened document leaves the approved counts and lists too.
+  if (result.ok && result.reopened) revalidatePath("/app", "layout");
+  else revalidatePath(`/app/documents/${documentId}`);
   return result;
 }
 
@@ -50,7 +55,12 @@ export async function reopenAction(documentId: string): Promise<void> {
 
 export async function reprocessAction(documentId: string): Promise<void> {
   const ctx = await requirePermission("documents.review");
-  await reprocessDocument(ctx.organization.id, documentId);
+  try {
+    await reprocessDocument(ctx.organization.id, documentId);
+  } catch (error) {
+    if (!(error instanceof QuotaExceededError || error instanceof ReprocessLimitError)) throw error;
+    redirect(`/app/documents/${documentId}?retry_error=${encodeURIComponent(error.message)}`);
+  }
   revalidatePath(`/app/documents/${documentId}`);
 }
 

@@ -160,6 +160,113 @@ describe("Stripe webhook handling", () => {
   });
 });
 
+describe("subscriptions on prices this deployment does not list", () => {
+  const legacy = (orgId: string, overrides: Record<string, unknown> = {}) => {
+    const start = Math.floor(Date.now() / 1000);
+    return subscription(orgId, {
+      id: "sub_legacy",
+      customer: "cus_legacy",
+      items: {
+        data: [{ price: { id: "price_legacy" }, current_period_start: start, current_period_end: start + 2_592_000 }],
+      },
+      ...overrides,
+    });
+  };
+
+  it("still applies the cancellation of a subscription on an old price", async () => {
+    const { organizationId } = await createUserWithWorkspace();
+    const now = Math.floor(Date.now() / 1000);
+    await send(event("customer.subscription.created", subscription(organizationId, { id: "sub_legacy" }), now - 10));
+    const renewal = await send(event("customer.subscription.updated", legacy(organizationId), now - 5));
+    expect(renewal.body.outcome).toBe("status_synced_unknown_price");
+    expect((await getUsage(organizationId)).plan).toBe("pro");
+
+    const deleted = await send(
+      event("customer.subscription.deleted", legacy(organizationId, { status: "canceled" }), now),
+    );
+    expect(deleted.body.outcome).toBe("subscription_canceled");
+    expect(await getSubscription(organizationId)).toMatchObject({ status: "canceled", plan: "pro" });
+    expect((await getUsage(organizationId)).plan).toBe("free");
+  });
+
+  it("maps any price tagged with metadata.plan", async () => {
+    const { organizationId } = await createUserWithWorkspace();
+    const start = Math.floor(Date.now() / 1000);
+    const tagged = await send(
+      event(
+        "customer.subscription.created",
+        subscription(organizationId, {
+          id: "sub_tagged",
+          items: {
+            data: [
+              {
+                price: { id: "price_yearly", metadata: { plan: "business" } },
+                current_period_start: start,
+                current_period_end: start + 31_536_000,
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    expect(tagged.body.outcome).toBe("subscription_synced");
+    expect((await getUsage(organizationId)).plan).toBe("business");
+  });
+});
+
+describe("events that share a timestamp", () => {
+  it("does not let a same-second subscription.created undo a newer update", async () => {
+    const { organizationId } = await createUserWithWorkspace();
+    const t = Math.floor(Date.now() / 1000);
+    await send(event("customer.subscription.updated", subscription(organizationId, { id: "sub_tie" }), t));
+    const late = await send(
+      event("customer.subscription.created", subscription(organizationId, { id: "sub_tie", status: "incomplete" }), t),
+    );
+    expect(late.body.outcome).toBe("stale_event");
+    expect(await getSubscription(organizationId)).toMatchObject({ status: "active" });
+    expect((await getUsage(organizationId)).plan).toBe("pro");
+  });
+
+  it("keeps a cancellation final against a same-second update", async () => {
+    const { organizationId } = await createUserWithWorkspace();
+    const t = Math.floor(Date.now() / 1000);
+    await send(
+      event("customer.subscription.deleted", subscription(organizationId, { id: "sub_end", status: "canceled" }), t),
+    );
+    const late = await send(event("customer.subscription.updated", subscription(organizationId, { id: "sub_end" }), t));
+    expect(late.body.outcome).toBe("stale_event");
+    expect((await getUsage(organizationId)).plan).toBe("free");
+  });
+
+  it("starts a new subscription cleanly right after an old one ended in the same second", async () => {
+    const { organizationId } = await createUserWithWorkspace();
+    const t = Math.floor(Date.now() / 1000);
+    await send(
+      event("customer.subscription.deleted", subscription(organizationId, { id: "sub_old", status: "canceled" }), t),
+    );
+    await send(
+      event(
+        "checkout.session.completed",
+        {
+          id: "cs_new",
+          object: "checkout.session",
+          mode: "subscription",
+          client_reference_id: organizationId,
+          customer: "cus_test_1",
+          subscription: "sub_new",
+          metadata: {},
+        },
+        t,
+      ),
+    );
+    const created = await send(
+      event("customer.subscription.created", subscription(organizationId, { id: "sub_new" }), t),
+    );
+    expect(created.body.outcome).toBe("subscription_synced");
+    expect((await getUsage(organizationId)).plan).toBe("pro");
+  });
+});
+
 describe("fake billing provider", () => {
   it("runs checkout through signed events and the same handler", async () => {
     const { organizationId } = await createUserWithWorkspace();

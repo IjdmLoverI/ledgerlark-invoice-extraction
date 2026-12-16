@@ -1,7 +1,7 @@
 "use server";
 
 import { APIError } from "better-auth/api";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -9,13 +9,10 @@ import { z } from "zod";
 import { auth } from "@/server/auth/auth";
 import { requirePermission, requireContext, switchOrganization } from "@/server/auth/session";
 import { slugify } from "@/server/auth/workspace";
-import { getUsage } from "@/server/billing/quota";
 import { db } from "@/server/db";
-import { invitation, member, organization } from "@/server/db/schema";
+import { organization } from "@/server/db/schema";
 
 export type FormState = { error?: string; ok?: string } | undefined;
-
-const FREE_SEATS = 3;
 
 function message(error: unknown): string {
   if (error instanceof APIError) return error.body?.message ?? error.message;
@@ -34,19 +31,7 @@ export async function inviteAction(_prev: FormState, form: FormData): Promise<Fo
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
-  const { plan } = await getUsage(ctx.organization.id);
-  if (plan === "free") {
-    const seats =
-      (await db().select({ id: member.id }).from(member).where(eq(member.organizationId, ctx.organization.id))).length +
-      (
-        await db()
-          .select({ id: invitation.id })
-          .from(invitation)
-          .where(and(eq(invitation.organizationId, ctx.organization.id), eq(invitation.status, "pending")))
-      ).length;
-    if (seats >= FREE_SEATS) return { error: `The Free plan includes ${FREE_SEATS} people. Upgrade to invite more.` };
-  }
-
+  // Better Auth's beforeCreateInvitation hook checks the confirmed email and the plan's seats.
   try {
     await auth().api.createInvitation({
       body: { email: parsed.data.email, role: parsed.data.role, organizationId: ctx.organization.id },

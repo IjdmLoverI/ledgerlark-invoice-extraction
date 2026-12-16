@@ -4,6 +4,8 @@ import type { DocumentLayout } from "@/lib/layout";
 import { buildDocumentPrompt, fromLlmExtraction, LlmExtractionSchema, SYSTEM_PROMPT } from "./llm-schema";
 import { type Extractor, PermanentExtractionError } from "./types";
 
+const MAX_TOKENS = 16_000;
+
 export type AnthropicOptions = {
   apiKey?: string;
   model: string;
@@ -31,7 +33,7 @@ export function createAnthropicExtractor(options: AnthropicOptions): Extractor {
         response = await client.beta.messages.create(
           {
             model: options.model,
-            max_tokens: 16000,
+            max_tokens: MAX_TOKENS,
             system: SYSTEM_PROMPT,
             messages: [{ role: "user", content: buildDocumentPrompt(layout) }],
             output_config: { effort: options.effort, format },
@@ -58,8 +60,11 @@ export function createAnthropicExtractor(options: AnthropicOptions): Extractor {
           `Claude declined to process this document (${response.stop_details?.category ?? "unspecified"}).`,
         );
       }
+      // The same request would be cut off at the same place, so a retry only pays for it again.
       if (response.stop_reason === "max_tokens") {
-        throw new Error("Claude's answer was cut off at max_tokens; retrying.");
+        throw new PermanentExtractionError(
+          `Claude's answer was cut off at ${MAX_TOKENS} output tokens; the document has too many line items for one request.`,
+        );
       }
       const text = response.content.map((block) => (block.type === "text" ? block.text : "")).join("");
       let parsed;

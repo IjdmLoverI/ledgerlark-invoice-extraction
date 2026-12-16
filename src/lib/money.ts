@@ -14,36 +14,52 @@ export function sumMoney(values: readonly number[]): number {
   return fromCents(values.reduce((acc, v) => acc + toCents(v), 0));
 }
 
+/** How to read one separator followed by exactly three digits, as in "4,200" or "1.459". */
+export type AmbiguousReading = "thousands" | "decimal" | "reject";
+
 /**
- * Parses amounts as they appear on invoices: "1,234.56", "1.234,56", "1 234,56",
- * "€ 12.00", "12.00 EUR", "(45.00)", "-3.10". Returns null when no amount is present.
+ * Reads a number as invoices print it: "1,234.56", "1.234,56", "1 234,56", "0.125",
+ * "€ 12.00", "(45.00)", "-3.10". The last separator is the decimal mark when one, two or
+ * four-plus digits follow it, when the other mark appears before it ("1,234.567"), or when
+ * the whole part cannot be a thousands group ("0.125", "1459.125"). Only a lone separator
+ * with three digits after a short whole part is ambiguous; `ambiguous` decides it, and
+ * "reject" returns NaN. Returns null when there are no digits.
  */
-export function parseAmount(input: string): number | null {
+export function parseDecimal(
+  input: string,
+  { ambiguous = "thousands" }: { ambiguous?: AmbiguousReading } = {},
+): number | null {
   const negative = /^\s*\(.*\)\s*$/.test(input) || /^[-−]/.test(input.replace(/[^\d.,\-−]/g, ""));
   const compact = input.replace(/[^\d.,]/g, "");
   if (!/\d/.test(compact)) return null;
 
-  const lastDot = compact.lastIndexOf(".");
-  const lastComma = compact.lastIndexOf(",");
-  const decimalIndex = Math.max(lastDot, lastComma);
-
-  let normalised: string;
-  if (decimalIndex === -1) {
-    normalised = compact;
-  } else {
-    const fraction = compact.slice(decimalIndex + 1);
-    // One or two digits after the last separator make it a decimal mark; three mean thousands.
-    const isDecimal = fraction.length > 0 && fraction.length <= 2;
-    if (isDecimal) {
-      normalised = compact.slice(0, decimalIndex).replace(/[.,]/g, "") + "." + fraction;
-    } else {
-      normalised = compact.replace(/[.,]/g, "");
-    }
+  const marks = compact.replace(/\d/g, "");
+  const last = Math.max(compact.lastIndexOf("."), compact.lastIndexOf(","));
+  let decimal = false;
+  if (last !== -1) {
+    const fraction = compact.slice(last + 1);
+    const whole = compact.slice(0, last).replace(/[.,]/g, "");
+    const other = compact[last] === "." ? "," : ".";
+    if (fraction.length === 0) decimal = false;
+    else if (fraction.length !== 3) decimal = true;
+    else if (marks.length > 1) decimal = marks.slice(0, -1).includes(other);
+    else if (/^0*$/.test(whole) || whole.length > 3) decimal = true;
+    else if (ambiguous === "reject") return Number.NaN;
+    else decimal = ambiguous === "decimal";
   }
 
+  const normalised = decimal
+    ? `${compact.slice(0, last).replace(/[.,]/g, "")}.${compact.slice(last + 1)}`
+    : compact.replace(/[.,]/g, "");
   const value = Number(normalised);
   if (!Number.isFinite(value)) return null;
-  return roundMoney(negative ? -value : value);
+  return negative ? -value : value;
+}
+
+/** A money amount: `parseDecimal` rounded to cents. */
+export function parseAmount(input: string): number | null {
+  const value = parseDecimal(input);
+  return value === null ? null : roundMoney(value);
 }
 
 const SYMBOLS: Record<string, string> = { $: "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "₴": "UAH", zł: "PLN" };

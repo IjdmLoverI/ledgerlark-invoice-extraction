@@ -7,8 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/server/db";
 import { webhookDeliveries } from "@/server/db/schema";
 import { createDocument } from "@/server/documents/service";
-import { drainQueue } from "@/server/queue/queue";
-import { createEndpoint, listDeliveries, redeliver } from "@/server/webhooks/service";
+import { drainQueue, liveJobs } from "@/server/queue/queue";
+import { createEndpoint, DELIVERY_JOB, listDeliveries, redeliver, sendTestEvent } from "@/server/webhooks/service";
 import { SIGNATURE_HEADER, verifyWebhook } from "@/server/webhooks/signature";
 import { createUserWithWorkspace, withTempDatabase } from "../support/db";
 
@@ -83,6 +83,30 @@ describe("document.processed webhooks", () => {
     expect(event.data.document.data.total).toBe(1354.93);
     // Both attempts carried the same event id, so receivers can deduplicate.
     expect(new Set(hits.slice(-2).map((h) => h.headers["ledgerlark-event-id"])).size).toBe(1);
+  });
+
+  it("keeps one retry chain per delivery however often Redeliver is clicked", async () => {
+    const { organizationId } = await createUserWithWorkspace();
+    const { id: endpointId } = await createEndpoint(organizationId, {
+      url,
+      events: ["document.processed"],
+      plan: "free",
+    });
+    failNext = 1;
+    const deliveryId = await sendTestEvent(organizationId, endpointId);
+    await drainQueue();
+    expect(await liveJobs(DELIVERY_JOB, "deliveryId", deliveryId)).toHaveLength(1);
+
+    for (let click = 0; click < 3; click++) await redeliver(organizationId, deliveryId);
+    const live = await liveJobs(DELIVERY_JOB, "deliveryId", deliveryId);
+    expect(live).toHaveLength(1);
+    expect(live[0]!.runAt.getTime()).toBeLessThanOrEqual(Date.now());
+
+    const before = hits.length;
+    await drainQueue();
+    expect(hits.length - before).toBe(1);
+    const [delivery] = await listDeliveries(organizationId);
+    expect(delivery).toMatchObject({ status: "succeeded", attempts: 2 });
   });
 
   it("does not deliver to endpoints that did not subscribe or are disabled", async () => {

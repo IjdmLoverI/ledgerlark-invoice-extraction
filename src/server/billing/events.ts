@@ -17,11 +17,20 @@ const SUBSCRIPTION_EVENTS = new Set([
   "customer.subscription.resumed",
 ]);
 
-export function planForPrice(priceId: string | null | undefined): PlanId | null {
+type PriceRef = { id: string; metadata?: Record<string, string> | null } | null | undefined;
+
+/**
+ * The plan a price belongs to: one of the configured prices, or any price (an older or a
+ * yearly one) tagged with `metadata.plan` in Stripe, so changing STRIPE_PRICE_* later does not
+ * orphan existing subscribers.
+ */
+export function planForPrice(price: PriceRef): PlanId | null {
+  if (!price) return null;
   const { prices } = env().billing;
-  if (priceId === prices.pro) return "pro";
-  if (priceId === prices.business) return "business";
-  return null;
+  if (price.id === prices.pro) return "pro";
+  if (price.id === prices.business) return "business";
+  const tagged = price.metadata?.plan;
+  return tagged === "pro" || tagged === "business" ? tagged : null;
 }
 
 const STATUS_MAP: Record<string, SubscriptionStatus> = {
@@ -65,47 +74,74 @@ async function applyCheckoutCompleted(
   if (session.mode !== "subscription") return ["ignored_non_subscription", null];
   const organizationId = session.client_reference_id ?? session.metadata?.organizationId ?? null;
   if (!organizationId) return ["missing_organization", null];
+  const subscriptionId = idOf(session.subscription);
+  const [current] = await db().select().from(subscriptions).where(eq(subscriptions.organizationId, organizationId));
   await upsertSubscription(organizationId, {
     provider,
     customerId: idOf(session.customer),
-    subscriptionId: idOf(session.subscription),
+    subscriptionId,
+    // lastEventAt always describes the stored subscription; a new one starts without history.
+    ...(current?.subscriptionId !== subscriptionId ? { lastEventAt: null } : {}),
   });
   return ["linked_customer", organizationId];
 }
 
+/**
+ * Stripe stamps events in whole seconds and does not guarantee delivery order, so two events
+ * of one subscription can share a timestamp and arrive the wrong way round. On a tie, refuse
+ * the changes that can only be older: `created` is a subscription's first event, `canceled`
+ * is final, and nothing returns to `incomplete`.
+ */
+function olderOnTie(type: string, current: SubscriptionStatus, next: SubscriptionStatus): boolean {
+  if (type === "customer.subscription.created") return true;
+  if (current === "canceled" && type !== "customer.subscription.deleted") return true;
+  return next === "incomplete" && current !== "incomplete";
+}
+
 async function applySubscription(
   sub: Stripe.Subscription,
+  eventType: string,
   eventCreated: Date,
   provider: BillingProviderId,
-  deleted: boolean,
 ): Promise<[string, string | null]> {
+  const deleted = eventType === "customer.subscription.deleted";
   const customerId = idOf(sub.customer);
   const organizationId = sub.metadata?.organizationId || (await orgForCustomer(customerId));
   if (!organizationId) return ["unknown_customer", null];
 
   const [current] = await db().select().from(subscriptions).where(eq(subscriptions.organizationId, organizationId));
+  const status = deleted ? "canceled" : mapStatus(sub.status);
   // Stripe does not guarantee order; never let an older event overwrite a newer one.
-  if (current?.lastEventAt && current.lastEventAt > eventCreated) return ["stale_event", organizationId];
+  if (current?.lastEventAt) {
+    if (current.lastEventAt > eventCreated) return ["stale_event", organizationId];
+    const tie = current.lastEventAt.getTime() === eventCreated.getTime() && current.subscriptionId === sub.id;
+    if (tie && olderOnTie(eventType, current.status, status)) return ["stale_event", organizationId];
+  }
   if (current?.subscriptionId && current.subscriptionId !== sub.id && deleted)
     return ["other_subscription", organizationId];
 
   const item = sub.items.data[0];
   const priceId = item?.price.id ?? null;
-  const plan = planForPrice(priceId);
-  if (!plan) return ["unknown_price", organizationId];
-
-  await upsertSubscription(organizationId, {
-    plan,
-    status: deleted ? "canceled" : mapStatus(sub.status),
+  const plan = planForPrice(item?.price);
+  const period = {
+    status,
     provider,
     customerId,
     subscriptionId: sub.id,
-    priceId,
     currentPeriodStart: item ? new Date(item.current_period_start * 1000) : null,
     currentPeriodEnd: item ? new Date(item.current_period_end * 1000) : null,
     cancelAtPeriodEnd: sub.cancel_at_period_end,
     lastEventAt: eventCreated,
-  });
+  };
+  if (!plan) {
+    // A price this deployment cannot map must not freeze the subscription it already tracks:
+    // renewals, failed payments and cancellations still apply, and the stored plan stays.
+    if (current?.subscriptionId !== sub.id) return ["unknown_price", organizationId];
+    await upsertSubscription(organizationId, period);
+    return [deleted ? "subscription_canceled" : "status_synced_unknown_price", organizationId];
+  }
+
+  await upsertSubscription(organizationId, { ...period, plan, priceId });
   return [deleted ? "subscription_canceled" : "subscription_synced", organizationId];
 }
 
@@ -121,12 +157,7 @@ export async function applyBillingEvent(event: Stripe.Event, provider: BillingPr
     [outcome, organizationId] = await applyCheckoutCompleted(event.data.object, provider);
   } else if (SUBSCRIPTION_EVENTS.has(event.type)) {
     const sub = event.data.object as Stripe.Subscription;
-    [outcome, organizationId] = await applySubscription(
-      sub,
-      created,
-      provider,
-      event.type === "customer.subscription.deleted",
-    );
+    [outcome, organizationId] = await applySubscription(sub, event.type, created, provider);
   }
 
   await db()

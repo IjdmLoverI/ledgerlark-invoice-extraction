@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
 
@@ -8,7 +9,6 @@ const bool = (fallback: boolean) =>
     .transform((v) => (v === undefined ? fallback : ["true", "1", "on"].includes(v)));
 
 const DEV_AUTH_SECRET = "dev-only-secret-change-me-dev-only-secret-change-me";
-const DEV_FAKE_STRIPE_SECRET = "whsec_ledgerlark_demo_local_only";
 
 function schema(isProd: boolean) {
   return z.object({
@@ -35,7 +35,7 @@ function schema(isProd: boolean) {
     STRIPE_WEBHOOK_SECRET: z.string().optional(),
     STRIPE_PRICE_PRO: z.string().optional(),
     STRIPE_PRICE_BUSINESS: z.string().optional(),
-    FAKE_STRIPE_WEBHOOK_SECRET: z.string().default(DEV_FAKE_STRIPE_SECRET),
+    FAKE_STRIPE_WEBHOOK_SECRET: z.string().min(16).optional(),
 
     WEBHOOK_ALLOW_PRIVATE_URLS: bool(!isProd),
     QUEUE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
@@ -49,15 +49,26 @@ function schema(isProd: boolean) {
 
 export type Env = ReturnType<typeof readEnv>;
 
+/** The simulated provider signs its own events; the key is per deployment, never a published constant. */
+function fakeBillingSecret(authSecret: string): string {
+  return `whsec_${createHmac("sha256", authSecret).update("ledgerlark:fake-billing-events").digest("hex").slice(0, 40)}`;
+}
+
 function readEnv() {
   const isProd = process.env.NODE_ENV === "production";
-  const raw = schema(isProd).parse(process.env);
+  // `KEY=` lines copied from .env.example arrive as empty strings; treat them as unset.
+  const source = Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== ""));
+  const raw = schema(isProd).parse(source);
 
-  // Production builds still run the demo locally; only a real deployment must set a secret.
-  const deployed = isProd && !raw.APP_URL.startsWith("http://localhost");
-  if (deployed && !raw.BETTER_AUTH_SECRET) {
-    throw new Error("BETTER_AUTH_SECRET is required outside localhost");
+  // `next build` evaluates modules without the runtime configuration; the server checks it when it starts.
+  const building = process.env.NEXT_PHASE === "phase-production-build";
+  if (isProd && !building) {
+    if (!source.APP_URL) throw new Error("APP_URL is required in production (the public URL of the app)");
+    if (!raw.BETTER_AUTH_SECRET || raw.BETTER_AUTH_SECRET === DEV_AUTH_SECRET) {
+      throw new Error("BETTER_AUTH_SECRET is required in production; generate one with `openssl rand -base64 48`");
+    }
   }
+  const authSecret = raw.BETTER_AUTH_SECRET ?? DEV_AUTH_SECRET;
 
   const extractor =
     raw.EXTRACTOR !== "auto"
@@ -93,18 +104,21 @@ function readEnv() {
     databaseUrl: raw.DATABASE_URL,
     dataDir,
     uploadsDir: path.join(dataDir, "uploads"),
-    authSecret: raw.BETTER_AUTH_SECRET ?? DEV_AUTH_SECRET,
+    authSecret,
     authRateLimit: raw.AUTH_RATE_LIMIT,
     email: { provider: raw.EMAIL_PROVIDER, resendApiKey: raw.RESEND_API_KEY, from: raw.EMAIL_FROM },
-    // The dev mailbox shows every sign-in link, so a deployed site only exposes it on purpose.
-    devMailboxEnabled: raw.EMAIL_PROVIDER === "dev" && (!deployed || raw.DEV_MAILBOX_PUBLIC),
+    // The dev mailbox shows every sign-in link, so a production server only exposes it on purpose.
+    devMailboxEnabled: raw.EMAIL_PROVIDER === "dev" && (!isProd || raw.DEV_MAILBOX_PUBLIC),
     extractor,
     anthropic: { apiKey: raw.ANTHROPIC_API_KEY, model: raw.LLM_MODEL, effort: raw.LLM_EFFORT },
     openai: { apiKey: raw.OPENAI_API_KEY, model: raw.OPENAI_MODEL },
     billing: {
       provider: raw.BILLING_PROVIDER,
       stripeSecretKey: raw.STRIPE_SECRET_KEY,
-      webhookSecret: raw.BILLING_PROVIDER === "stripe" ? raw.STRIPE_WEBHOOK_SECRET! : raw.FAKE_STRIPE_WEBHOOK_SECRET,
+      webhookSecret:
+        raw.BILLING_PROVIDER === "stripe"
+          ? raw.STRIPE_WEBHOOK_SECRET!
+          : (raw.FAKE_STRIPE_WEBHOOK_SECRET ?? fakeBillingSecret(authSecret)),
       prices: {
         pro: raw.BILLING_PROVIDER === "stripe" ? raw.STRIPE_PRICE_PRO! : "price_fake_pro",
         business: raw.BILLING_PROVIDER === "stripe" ? raw.STRIPE_PRICE_BUSINESS! : "price_fake_business",

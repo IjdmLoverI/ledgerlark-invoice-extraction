@@ -1,4 +1,4 @@
-import { CURRENCY_CODES, currencyFromSymbol, parseAmount } from "@/lib/money";
+import { type AmbiguousReading, CURRENCY_CODES, currencyFromSymbol, parseAmount, parseDecimal } from "@/lib/money";
 
 const MONTHS: Record<string, number> = {
   jan: 1,
@@ -65,11 +65,11 @@ export function parseMoney(text: string): number | null {
   return parseAmount(trimmed);
 }
 
-/** A plain number (quantity, unit price) without any letters. */
-export function parseNumber(text: string): number | null {
+/** A plain number (quantity, unit price) without any letters, kept at full precision. */
+export function parseNumber(text: string, options: { ambiguous?: AmbiguousReading } = {}): number | null {
   const trimmed = text.trim().replace(/^(?:[A-Z]{3}|[$€£¥])\s?/, "");
   if (!/^[-−(]?\d[\d.,' ]*\)?$/.test(trimmed)) return null;
-  return parseAmount(trimmed);
+  return parseDecimal(trimmed, options);
 }
 
 export function findCurrencyCode(text: string): string | null {

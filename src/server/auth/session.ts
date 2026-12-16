@@ -12,7 +12,7 @@ import { createPersonalWorkspace } from "./workspace";
 export type Membership = { id: string; name: string; slug: string; role: OrgRole };
 
 export type AppContext = {
-  user: { id: string; name: string; email: string };
+  user: { id: string; name: string; email: string; emailVerified: boolean };
   sessionId: string;
   organization: { id: string; name: string; slug: string };
   role: OrgRole;
@@ -45,7 +45,7 @@ export const getContext = cache(async (): Promise<AppContext | null> => {
     await db().update(sessionTable).set({ activeOrganizationId: active.id }).where(eq(sessionTable.id, session.id));
   }
   return {
-    user: { id: user.id, name: user.name, email: user.email },
+    user: { id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified },
     sessionId: session.id,
     organization: { id: active.id, name: active.name, slug: active.slug },
     role: active.role,

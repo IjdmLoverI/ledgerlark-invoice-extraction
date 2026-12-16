@@ -42,7 +42,11 @@ export function createOpenAIExtractor(options: OpenAIOptions): Extractor {
       }
 
       if (response.status === "incomplete") {
-        throw new Error(`OpenAI response incomplete: ${response.incomplete_details?.reason ?? "unknown reason"}`);
+        const reason = response.incomplete_details?.reason ?? "unknown reason";
+        const message = `OpenAI response incomplete: ${reason}`;
+        // A token limit or content filter stops the same request the same way every time.
+        if (reason === "max_output_tokens" || reason === "content_filter") throw new PermanentExtractionError(message);
+        throw new Error(message);
       }
       if (!response.output_parsed) {
         throw new PermanentExtractionError("OpenAI returned no structured output (refused or off-schema).");

@@ -3,7 +3,7 @@ import { WEBHOOK_ENDPOINT_LIMIT } from "@/lib/plans";
 import { db } from "@/server/db";
 import { webhookAttempts, webhookDeliveries, webhookEndpoints } from "@/server/db/schema";
 import { env } from "@/server/env";
-import { enqueue } from "@/server/queue/queue";
+import { enqueue, liveJobs, runJobNow } from "@/server/queue/queue";
 import { newId, randomBase62 } from "@/server/security/ids";
 import { open, seal } from "@/server/security/secret-box";
 import { checkWebhookUrl } from "./url-policy";
@@ -157,11 +157,17 @@ export async function redeliver(organizationId: string, deliveryId: string) {
     .from(webhookDeliveries)
     .where(and(eq(webhookDeliveries.id, deliveryId), eq(webhookDeliveries.organizationId, organizationId)));
   if (!delivery) throw new WebhookError("Delivery not found.");
+
+  // One retry chain per delivery: reuse a waiting job instead of starting a second one beside it.
+  const live = await liveJobs(DELIVERY_JOB, "deliveryId", deliveryId);
+  if (live.some((job) => job.status === "running")) return;
   await db()
     .update(webhookDeliveries)
     .set({ status: "pending", nextAttemptAt: new Date() })
     .where(eq(webhookDeliveries.id, deliveryId));
-  await enqueue(DELIVERY_JOB, { deliveryId }, { maxAttempts: MAX_DELIVERY_ATTEMPTS });
+  const waiting = live.find((job) => job.status === "queued");
+  if (waiting) await runJobNow(waiting.id);
+  else await enqueue(DELIVERY_JOB, { deliveryId }, { maxAttempts: MAX_DELIVERY_ATTEMPTS });
 }
 
 export async function listDeliveries(organizationId: string, { limit = 50 } = {}) {

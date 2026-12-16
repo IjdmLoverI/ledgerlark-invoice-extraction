@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 import { requireContext } from "@/server/auth/session";
-import { type ListOptions, listDocuments } from "@/server/documents/service";
+import { InvalidCursorError, type ListOptions, listDocuments } from "@/server/documents/service";
 import { env } from "@/server/env";
 
 export const metadata: Metadata = { title: "Documents" };
@@ -31,7 +31,11 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/app/do
   const query = typeof params.q === "string" ? params.q : "";
   const cursor = typeof params.cursor === "string" ? params.cursor : null;
 
-  const page = await listDocuments(ctx.organization.id, { status, query, cursor, limit: 50 });
+  // A hand-edited or outdated cursor shows the first page rather than an error.
+  const page = await listDocuments(ctx.organization.id, { status, query, cursor, limit: 50 }).catch((error) => {
+    if (error instanceof InvalidCursorError) return listDocuments(ctx.organization.id, { status, query, limit: 50 });
+    throw error;
+  });
   const rows: DocumentListItem[] = page.rows.map((d) => ({
     id: d.id,
     filename: d.filename,

@@ -56,6 +56,10 @@ const targetId = (t: NonNullable<ActiveTarget>) =>
   t.kind === "field" ? `field-${t.key}` : `line-${t.key}-description`;
 const boxId = (t: NonNullable<ActiveTarget>) => (t.kind === "field" ? t.key : `line:${t.key}`);
 
+function numberProblem(fields: string[]): string {
+  return `Fix the number in: ${fields.join(", ")}. Use one decimal mark, e.g. 1234.50 or 1234,50.`;
+}
+
 function isTypingTarget(el: EventTarget | null): boolean {
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
 }
@@ -151,20 +155,29 @@ export function ReviewWorkspace({ documentId, status, data, extraction, pages, n
   const save = useCallback(() => {
     if (readOnly) return;
     if (badNumbers.length) {
-      setMessage({ tone: "bad", text: `Fix the number in: ${badNumbers.join(", ")}.` });
+      setMessage({ tone: "bad", text: numberProblem(badNumbers) });
       return;
     }
     startTransition(async () => {
       const result = await saveReviewAction(documentId, current);
-      setMessage(result.ok ? { tone: "ok", text: "Draft saved." } : { tone: "bad", text: result.error });
-      if (result.ok) setDirty(false);
+      if (!result.ok) {
+        setMessage({ tone: "bad", text: result.error });
+        return;
+      }
+      setDirty(false);
+      if (result.reopened) {
+        setMessage({ tone: "ok", text: "Saved. The document is back in review until you approve it again." });
+        router.refresh();
+      } else {
+        setMessage({ tone: "ok", text: "Draft saved." });
+      }
     });
-  }, [readOnly, badNumbers, documentId, current]);
+  }, [readOnly, badNumbers, documentId, current, router]);
 
   const approve = useCallback(() => {
     if (readOnly) return;
     if (badNumbers.length) {
-      setMessage({ tone: "bad", text: `Fix the number in: ${badNumbers.join(", ")}.` });
+      setMessage({ tone: "bad", text: numberProblem(badNumbers) });
       return;
     }
     startTransition(async () => {
@@ -487,7 +500,7 @@ export function ReviewWorkspace({ documentId, status, data, extraction, pages, n
           ) : (
             <p className="mr-auto text-sm text-muted">
               {approved
-                ? "Approved. You can still correct it and approve again."
+                ? "Approved. Saving a correction sends it back to review until it is approved again."
                 : dirty
                   ? "Unsaved changes"
                   : "No changes yet"}

@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { env } from "@/server/env";
-import { countPdfPages } from "./text/pdf";
 import { imageSize } from "./text/image-size";
+import { inspectPdf, MAX_PAGE_SIDE_POINTS } from "./text/pdf";
+
+/** Pixels in an uploaded image. The header can claim any size; decoding it is what costs memory. */
+export const MAX_IMAGE_PIXELS = 50_000_000;
 
 export const ACCEPTED_TYPES = {
   "application/pdf": "pdf",
@@ -68,17 +71,28 @@ export async function inspectUpload(name: string, bytes: Uint8Array): Promise<In
 
   let pageCount = 1;
   if (mimeType === "application/pdf") {
+    let pdf: { pages: number; largestSide: number };
     try {
-      pageCount = await countPdfPages(bytes);
+      pdf = await inspectPdf(bytes, maxPages);
     } catch (error) {
       console.warn("[intake] could not open PDF:", error instanceof Error ? error.message : error);
       throw new UploadError("unreadable", "This PDF could not be opened. Is it password-protected or damaged?");
     }
+    pageCount = pdf.pages;
     if (pageCount > maxPages) {
       throw new UploadError("too_many_pages", `Documents can have up to ${maxPages} pages; this one has ${pageCount}.`);
     }
-  } else if (!imageSize(bytes)) {
-    throw new UploadError("unreadable", "This image could not be read.");
+    if (pdf.largestSide > MAX_PAGE_SIDE_POINTS) {
+      throw new UploadError("too_large", "Pages can be up to 200 inches (5 m) on a side.");
+    }
+  } else {
+    const size = imageSize(bytes);
+    if (!size || size.width === 0 || size.height === 0) {
+      throw new UploadError("unreadable", "This image could not be read.");
+    }
+    if (size.width * size.height > MAX_IMAGE_PIXELS) {
+      throw new UploadError("too_large", `Images can be up to ${MAX_IMAGE_PIXELS / 1_000_000} megapixels.`);
+    }
   }
 
   return {
