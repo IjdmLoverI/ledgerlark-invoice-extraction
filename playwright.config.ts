@@ -1,0 +1,50 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const port = 3203;
+const baseURL = `http://localhost:${port}`;
+
+/** The app runs as a production build against its own SQLite file, in demo mode. */
+export const serverEnv = {
+  APP_URL: baseURL,
+  DATABASE_URL: "file:./.data/e2e/ledgerlark.db",
+  DATA_DIR: "./.data/e2e",
+  EXTRACTOR: "demo",
+  BILLING_PROVIDER: "fake",
+  EMAIL_PROVIDER: "dev",
+  AUTH_RATE_LIMIT: "off",
+  WEBHOOK_ALLOW_PRIVATE_URLS: "true",
+  QUEUE_POLL_MS: "300",
+};
+
+export const webServers = [
+  {
+    command: process.env.E2E_SKIP_BUILD ? "npm run start" : "npm run build && npm run start",
+    url: baseURL,
+    env: serverEnv,
+    reuseExistingServer: !process.env.CI,
+    timeout: 300_000,
+  },
+  {
+    command: "npm run webhook:receiver",
+    url: "http://localhost:3213/health",
+    reuseExistingServer: !process.env.CI,
+    timeout: 60_000,
+  },
+];
+
+export default defineConfig({
+  testDir: "./tests/e2e",
+  fullyParallel: false,
+  workers: 1,
+  retries: process.env.CI ? 1 : 0,
+  timeout: 120_000,
+  expect: { timeout: 20_000 },
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  use: {
+    baseURL,
+    trace: "retain-on-failure",
+    ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}),
+  },
+  projects: [{ name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } }],
+  webServer: webServers,
+});
