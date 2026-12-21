@@ -4,7 +4,7 @@ const port = 3203;
 const baseURL = `http://localhost:${port}`;
 /** Set to test a demo that is already running, such as the Docker container, instead of starting one. */
 const runningDemo = process.env.E2E_DEMO_URL;
-const demoURL = runningDemo ?? "http://localhost:3204";
+export const demoURL = runningDemo ?? "http://localhost:3204";
 
 /** The app runs as a production build against its own SQLite file, in demo mode. */
 export const serverEnv = {
@@ -32,7 +32,7 @@ export const webhookReceiver = {
 };
 
 /** The same build as a public demo: no secret and no keys, only the flag. Starts after the app above has built. */
-const demoServer = {
+export const demoServer = {
   command: "npm run demo:template && npx next start -p 3204",
   url: `${demoURL}/healthz`,
   env: {
