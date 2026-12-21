@@ -2,7 +2,7 @@
 export function HeroVisual() {
   return (
     <div className="relative mx-auto w-full max-w-xl" aria-hidden="true">
-      <div className="absolute -inset-6 -z-10 rounded-[2rem] bg-[radial-gradient(circle_at_30%_20%,#e3f0ed,transparent_60%),radial-gradient(circle_at_80%_80%,#fdf1dc,transparent_55%)]" />
+      <div className="absolute -inset-4 -z-10 sm:-inset-6 rounded-[2rem] bg-[radial-gradient(circle_at_30%_20%,#e3f0ed,transparent_60%),radial-gradient(circle_at_80%_80%,#fdf1dc,transparent_55%)]" />
       <div className="rotate-[-1.5deg] rounded-xl border border-line bg-surface p-5 pb-28 shadow-pop">
         <div className="flex items-start justify-between">
           <div>
