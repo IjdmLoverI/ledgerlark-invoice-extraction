@@ -116,7 +116,7 @@ test.describe("on a phone", () => {
       "/app/settings/members",
     ]) {
       await page.goto(path);
-      expect(await sidewaysScroll(page), path).toBe(0);
+      expect.soft(await sidewaysScroll(page), path).toBe(0);
     }
   });
 });
