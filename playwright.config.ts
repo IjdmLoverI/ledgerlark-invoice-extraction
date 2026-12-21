@@ -2,7 +2,9 @@ import { defineConfig, devices } from "@playwright/test";
 
 const port = 3203;
 const baseURL = `http://localhost:${port}`;
-const demoURL = "http://localhost:3204";
+/** Set to test a demo that is already running, such as the Docker container, instead of starting one. */
+const runningDemo = process.env.E2E_DEMO_URL;
+const demoURL = runningDemo ?? "http://localhost:3204";
 
 /** The app runs as a production build against its own SQLite file, in demo mode. */
 export const serverEnv = {
@@ -81,5 +83,5 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, baseURL: demoURL },
     },
   ],
-  webServer: webServers,
+  webServer: runningDemo ? [] : webServers,
 });

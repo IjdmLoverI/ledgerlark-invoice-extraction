@@ -42,6 +42,22 @@ test("one click → scanned invoice beside its fields → approve → Excel", as
   expect(workbook.getWorksheet("Line items")!.rowCount).toBe(4);
 });
 
+// The samples are read when the image is built, so only an upload shows that OCR and PDF rendering work in it.
+test("a visitor's own scan and PDF are read", async ({ page }) => {
+  await openDemo(page);
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles(["samples/saltmarsh-electrical-invoice.png", "samples/kestrelpoint-logistik-invoice.pdf"]);
+  await expect(page.getByRole("status").filter({ hasText: "Queued 2 documents" })).toBeVisible();
+  await page.goto("/app/documents");
+  // Newest first: the two uploads are above the samples.
+  for (const row of [1, 2]) {
+    await expect(page.getByRole("row").nth(row).getByText("Needs review")).toBeVisible({ timeout: 60_000 });
+  }
+  await page.getByRole("row").nth(1).getByRole("link").click();
+  await expect(page.getByRole("img", { name: "Page 1 of the document" })).toBeVisible();
+});
+
 test("the published login opens a private copy; accounts and the mailbox are closed", async ({ page }) => {
   await page.goto("/sign-up");
   await expect(page).toHaveURL(/\/sign-in$/);
@@ -82,8 +98,14 @@ test.describe("on a phone", () => {
     await page.waitForTimeout(1_000); // a smooth scroll would still be running
     await expect(iban).toBeInViewport();
 
+    const reviewPage = page.url();
+    await page.goto("/app/developers/api-keys");
+    await page.getByLabel("Key name").fill("ERP sync"); // the key table only appears with a key in it
+    await page.getByRole("button", { name: "Create API key" }).click();
+    await expect(page.getByTestId("revealed-secret")).toBeVisible();
+
     for (const path of [
-      page.url(),
+      reviewPage,
       "/",
       "/pricing",
       "/docs/api",
