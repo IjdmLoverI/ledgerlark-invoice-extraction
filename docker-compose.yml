@@ -1,0 +1,19 @@
+# The demo: no keys, no accounts, nothing to configure.
+#   docker compose up        then open http://localhost:3320
+# Visitors' workspaces live inside the container; `docker compose down` removes them.
+services:
+  app:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:${LEDGERLARK_PORT:-3320}:3203"
+    environment:
+      DEMO_MODE: "true"
+      APP_URL: "http://localhost:${LEDGERLARK_PORT:-3320}"
+      MAX_UPLOAD_MB: "5"
+      MAX_PAGES_PER_DOCUMENT: "5"
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
