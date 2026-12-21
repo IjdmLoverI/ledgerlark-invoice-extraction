@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { Logo } from "@/components/logo";
+import { OpenDemoButton } from "@/components/open-demo-button";
 import { ButtonLink } from "@/components/ui/button";
+import { env } from "@/server/env";
+
+// The calls to action depend on how this server is configured, not on how it was built.
+export const dynamic = "force-dynamic";
 
 const NAV = [
   { href: "/#how-it-works", label: "How it works" },
@@ -10,6 +15,7 @@ const NAV = [
 ];
 
 export default function MarketingLayout({ children }: { children: React.ReactNode }) {
+  const { demoMode, devMailboxEnabled } = env();
   return (
     <div className="flex min-h-screen flex-col">
       <a
@@ -39,9 +45,13 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
             <ButtonLink href="/sign-in" variant="ghost" size="sm">
               Sign in
             </ButtonLink>
-            <ButtonLink href="/sign-up" size="sm">
-              Start free
-            </ButtonLink>
+            {demoMode ? (
+              <OpenDemoButton size="sm">Open the demo</OpenDemoButton>
+            ) : (
+              <ButtonLink href="/sign-up" size="sm">
+                Start free
+              </ButtonLink>
+            )}
           </div>
         </div>
         <nav aria-label="Main (mobile)" className="flex gap-1 overflow-x-auto px-3 pb-2 md:hidden">
@@ -72,7 +82,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
             links={[
               ["/#features", "Features"],
               ["/pricing", "Pricing"],
-              ["/sign-up", "Create account"],
+              demoMode ? ["/sign-in", "Open the demo"] : ["/sign-up", "Create account"],
             ]}
           />
           <FooterColumn
@@ -86,8 +96,9 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
           <FooterColumn
             title="Demo"
             links={[
-              ["/dev/mailbox", "Dev mailbox"],
               ["/sign-in", "Sign in"],
+              // Closed on production servers, where the link would lead to a 404.
+              ...(devMailboxEnabled ? [["/dev/mailbox", "Dev mailbox"] as [string, string]] : []),
             ]}
           />
         </div>

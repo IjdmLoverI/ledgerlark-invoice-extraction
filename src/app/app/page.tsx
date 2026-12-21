@@ -12,6 +12,8 @@ import { formatMoney } from "@/lib/money";
 import { PLANS } from "@/lib/plans";
 import { requireContext } from "@/server/auth/session";
 import { documentStats, listDocuments } from "@/server/documents/service";
+import { DemoGuide } from "@/components/app/demo-guide";
+import { FEATURED_SAMPLE } from "@/server/demo/workspace";
 import { env } from "@/server/env";
 import { importSamplesAction } from "./actions";
 
@@ -32,6 +34,9 @@ export default async function DashboardPage({ searchParams }: PageProps<"/app">)
     listDocuments(ctx.organization.id, { limit: 6 }),
   ]);
   const { usage, counts } = stats;
+  const featured = env().demoMode
+    ? (await listDocuments(ctx.organization.id, { status: "needs_review", query: FEATURED_SAMPLE, limit: 1 })).rows[0]
+    : undefined;
   const busy = counts.queued + counts.processing > 0;
 
   const tiles = [
@@ -55,6 +60,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/app">)
           All documents <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </ButtonLink>
       </div>
+
+      {env().demoMode ? <DemoGuide scanId={featured?.id ?? null} approved={counts.approved} /> : null}
 
       <section aria-label="Document counts" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {tiles.map((t) => (

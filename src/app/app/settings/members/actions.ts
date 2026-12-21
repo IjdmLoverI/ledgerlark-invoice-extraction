@@ -11,6 +11,7 @@ import { requirePermission, requireContext, switchOrganization } from "@/server/
 import { slugify } from "@/server/auth/workspace";
 import { db } from "@/server/db";
 import { organization } from "@/server/db/schema";
+import { env } from "@/server/env";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -41,7 +42,11 @@ export async function inviteAction(_prev: FormState, form: FormData): Promise<Fo
     return { error: message(error) };
   }
   revalidatePath("/app/settings/members");
-  return { ok: `Invitation sent to ${parsed.data.email}.` };
+  return {
+    ok: env().demoMode
+      ? "Invitation created. This demo does not send email."
+      : `Invitation sent to ${parsed.data.email}.`,
+  };
 }
 
 export async function cancelInvitationAction(invitationId: string): Promise<void> {

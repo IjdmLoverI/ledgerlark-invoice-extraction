@@ -84,7 +84,7 @@ function createAuth() {
       }),
       organization({
         allowUserToCreateOrganization: true,
-        organizationLimit: 10,
+        organizationLimit: config.demoMode ? 2 : 10,
         creatorRole: "owner",
         invitationExpiresIn: 60 * 60 * 24 * 7,
         // Enforced here rather than only in the members page action, because the plugin's own

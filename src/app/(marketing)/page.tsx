@@ -11,8 +11,10 @@ import {
   Webhook,
 } from "lucide-react";
 import { HeroVisual } from "@/components/marketing/hero-visual";
+import { OpenDemoButton } from "@/components/open-demo-button";
 import { PlanCards } from "@/components/plan-cards";
 import { ButtonLink } from "@/components/ui/button";
+import { env } from "@/server/env";
 
 const STEPS = [
   {
@@ -97,6 +99,7 @@ const FAQ = [
 ];
 
 export default function LandingPage() {
+  const { appUrl, demoMode } = env();
   return (
     <>
       <section className="mx-auto grid max-w-6xl items-center gap-14 px-4 pt-14 pb-24 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:pt-20">
@@ -112,13 +115,22 @@ export default function LandingPage() {
             shows reviewers exactly where each value came from.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <ButtonLink href="/sign-up" size="lg">
-              Start free with 50 pages
-            </ButtonLink>
+            {demoMode ? (
+              <OpenDemoButton size="lg" />
+            ) : (
+              <ButtonLink href="/sign-up" size="lg">
+                Start free with 50 pages
+              </ButtonLink>
+            )}
             <ButtonLink href="/docs/api" size="lg" variant="secondary">
               Read the API docs
             </ButtonLink>
           </div>
+          {demoMode ? (
+            <p className="mt-3 text-sm text-muted">
+              No sign-up. You get your own workspace with 12 sample documents, ready to review.
+            </p>
+          ) : null}
           <dl className="mt-10 grid max-w-lg grid-cols-3 gap-4 border-t border-line pt-6 text-sm">
             <div>
               <dt className="text-muted">Fields</dt>
@@ -190,7 +202,7 @@ export default function LandingPage() {
             tabIndex={0}
             className="overflow-x-auto rounded-xl bg-black/40 p-5 font-mono text-[13px] leading-relaxed text-white/90"
           >
-            <code>{`curl -X POST http://localhost:3203/api/v1/documents \\
+            <code>{`curl -X POST ${appUrl}/api/v1/documents \\
   -H "Authorization: Bearer $LEDGERLARK_KEY" \\
   -F file=@invoice.pdf
 
@@ -208,7 +220,7 @@ export default function LandingPage() {
         <h2 className="font-display text-3xl font-semibold tracking-tight">Pay for pages, not seats</h2>
         <p className="mt-3 text-body">Every plan includes the full pipeline, the review screen and the API.</p>
         <div className="mt-10">
-          <PlanCards />
+          <PlanCards demo={demoMode} />
         </div>
       </section>
 

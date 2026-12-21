@@ -1,4 +1,7 @@
 import { Logo } from "@/components/logo";
+import { env } from "@/server/env";
+
+export const dynamic = "force-dynamic";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -8,11 +11,17 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         {children}
       </main>
       <p className="mt-8 max-w-sm text-center text-xs text-muted">
-        Demo product. Emails are delivered to the local{" "}
-        <a href="/dev/mailbox" className="underline">
-          dev mailbox
-        </a>{" "}
-        unless a mail provider is configured.
+        {env().devMailboxEnabled ? (
+          <>
+            Demo product. Emails are delivered to the local{" "}
+            <a href="/dev/mailbox" className="underline">
+              dev mailbox
+            </a>
+            .
+          </>
+        ) : (
+          "Ledgerlark is a fictional product built as a portfolio demo."
+        )}
       </p>
     </div>
   );

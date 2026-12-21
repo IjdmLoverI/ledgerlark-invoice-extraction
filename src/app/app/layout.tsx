@@ -10,7 +10,7 @@ import { Meter } from "@/components/ui/progress";
 import { PLANS } from "@/lib/plans";
 import { requireContext } from "@/server/auth/session";
 import { getUsage } from "@/server/billing/quota";
-import { demoFlags } from "@/server/env";
+import { demoFlags, env } from "@/server/env";
 
 export const dynamic = "force-dynamic";
 
@@ -92,7 +92,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </header>
 
       <div className="min-w-0">
-        {demoParts.length ? (
+        {env().demoMode ? (
+          <p className="border-b border-lark/30 bg-lark-soft px-4 py-2 text-center text-xs text-warn sm:px-8">
+            <strong className="font-semibold">Your private demo workspace.</strong> It is deleted {env().demoTtlHours}{" "}
+            hours after you opened it. Please do not upload real documents.
+          </p>
+        ) : demoParts.length ? (
           <p className="border-b border-lark/30 bg-lark-soft px-4 py-2 text-center text-xs text-warn sm:px-8">
             <strong className="font-semibold">Demo mode:</strong> {demoParts.join(", ")}. Configure keys in{" "}
             <code className="font-mono">.env</code> to use real providers.

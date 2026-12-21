@@ -10,6 +10,7 @@ const KEYS = [
   "EMAIL_PROVIDER",
   "BILLING_PROVIDER",
   "FAKE_STRIPE_WEBHOOK_SECRET",
+  "DEMO_MODE",
 ] as const;
 const SECRET = "a-real-deployment-secret-of-at-least-32-characters";
 
@@ -62,6 +63,14 @@ describe("production configuration", () => {
       DEV_MAILBOX_PUBLIC: "true",
     });
     expect(env().devMailboxEnabled).toBe(true);
+  });
+
+  it("starts a demo without a secret, on a random one that every server bundle shares", () => {
+    setEnv({ NODE_ENV: "production", APP_URL: "http://localhost:3203", DEMO_MODE: "true" });
+    const secret = env().authSecret;
+    expect(secret.length).toBeGreaterThanOrEqual(32);
+    resetEnv();
+    expect(env().authSecret).toBe(secret);
   });
 
   it("does not demand runtime secrets while `next build` evaluates modules", () => {

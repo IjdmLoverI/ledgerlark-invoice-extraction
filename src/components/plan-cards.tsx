@@ -2,14 +2,18 @@ import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { PLAN_IDS, PLANS, type PlanId } from "@/lib/plans";
+import { OpenDemoButton } from "./open-demo-button";
 import { ButtonLink } from "./ui/button";
 
 export function PlanCards({
   currentPlan,
   renderAction,
+  demo = false,
 }: {
   currentPlan?: PlanId;
   renderAction?: (plan: PlanId) => ReactNode;
+  /** A public demo has no sign-up; upgrading is tried from the demo workspace's billing page. */
+  demo?: boolean;
 }) {
   return (
     <ul className="grid gap-5 md:grid-cols-3">
@@ -54,6 +58,10 @@ export function PlanCards({
             <div className="mt-6">
               {renderAction ? (
                 renderAction(id)
+              ) : demo ? (
+                <OpenDemoButton variant={featured ? "primary" : "secondary"} wide>
+                  Try it in the demo
+                </OpenDemoButton>
               ) : (
                 <ButtonLink href="/sign-up" variant={featured ? "primary" : "secondary"} className="w-full">
                   {id === "free" ? "Start free" : `Start with ${plan.name}`}

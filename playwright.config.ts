@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const port = 3203;
 const baseURL = `http://localhost:${port}`;
+const demoURL = "http://localhost:3204";
 
 /** The app runs as a production build against its own SQLite file, in demo mode. */
 export const serverEnv = {
@@ -28,6 +29,21 @@ export const webhookReceiver = {
   timeout: 60_000,
 };
 
+/** The same build as a public demo: no secret and no keys, only the flag. Starts after the app above has built. */
+const demoServer = {
+  command: "npm run demo:template && npx next start -p 3204",
+  url: `${demoURL}/healthz`,
+  env: {
+    APP_URL: demoURL,
+    DEMO_MODE: "true",
+    DATABASE_URL: "file:./.data/e2e-demo/ledgerlark.db",
+    DATA_DIR: "./.data/e2e-demo",
+    AUTH_RATE_LIMIT: "off",
+  },
+  reuseExistingServer: !process.env.CI,
+  timeout: 180_000,
+};
+
 export const webServers = [
   {
     command: startCommand,
@@ -36,6 +52,7 @@ export const webServers = [
     reuseExistingServer: !process.env.CI,
     timeout: 300_000,
   },
+  demoServer,
   webhookReceiver,
 ];
 
@@ -52,6 +69,17 @@ export default defineConfig({
     trace: "retain-on-failure",
     ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}),
   },
-  projects: [{ name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } }],
+  projects: [
+    {
+      name: "desktop",
+      testIgnore: "demo.spec.ts",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "demo",
+      testMatch: "demo.spec.ts",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, baseURL: demoURL },
+    },
+  ],
   webServer: webServers,
 });

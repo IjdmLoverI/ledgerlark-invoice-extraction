@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { WEBHOOK_ENDPOINT_LIMIT } from "@/lib/plans";
+import { takeToken } from "@/server/api/rate-limit";
 import { db } from "@/server/db";
 import { webhookAttempts, webhookDeliveries, webhookEndpoints } from "@/server/db/schema";
 import { env } from "@/server/env";
@@ -111,8 +112,19 @@ function buildEvent(type: WebhookEventType, data: Record<string, unknown>): Webh
   return { id: newId("evt"), object: "event", type, created: Math.floor(Date.now() / 1000), data };
 }
 
+const DEMO_LIMIT_ERROR = "Not sent: the demo's hourly webhook limit was reached.";
+
+/** Strangers choose the target in a public demo, so it sends few webhooks: 20 an hour each, 200 for everyone. */
+function overDemoLimit(organizationId: string): boolean {
+  if (!env().demoMode) return false;
+  const take = (key: string, capacity: number) =>
+    takeToken(`demo-webhook:${key}`, { capacity, refillPerSecond: capacity / 3600 }).ok;
+  return !take(organizationId, 20) || !take("all", 200);
+}
+
 async function queueDelivery(organizationId: string, endpointId: string, event: WebhookEvent) {
   const id = newId("whd");
+  const refused = overDemoLimit(organizationId);
   await db()
     .insert(webhookDeliveries)
     .values({
@@ -122,9 +134,9 @@ async function queueDelivery(organizationId: string, endpointId: string, event: 
       eventId: event.id,
       eventType: event.type,
       payload: JSON.stringify(event),
-      nextAttemptAt: new Date(),
+      ...(refused ? { status: "failed" as const, lastError: DEMO_LIMIT_ERROR } : { nextAttemptAt: new Date() }),
     });
-  await enqueue(DELIVERY_JOB, { deliveryId: id }, { maxAttempts: MAX_DELIVERY_ATTEMPTS });
+  if (!refused) await enqueue(DELIVERY_JOB, { deliveryId: id }, { maxAttempts: MAX_DELIVERY_ATTEMPTS });
   return id;
 }
 
@@ -157,6 +169,13 @@ export async function redeliver(organizationId: string, deliveryId: string) {
     .from(webhookDeliveries)
     .where(and(eq(webhookDeliveries.id, deliveryId), eq(webhookDeliveries.organizationId, organizationId)));
   if (!delivery) throw new WebhookError("Delivery not found.");
+  if (overDemoLimit(organizationId)) {
+    await db()
+      .update(webhookDeliveries)
+      .set({ lastError: DEMO_LIMIT_ERROR })
+      .where(eq(webhookDeliveries.id, deliveryId));
+    return;
+  }
 
   // One retry chain per delivery: reuse a waiting job instead of starting a second one beside it.
   const live = await liveJobs(DELIVERY_JOB, "deliveryId", deliveryId);

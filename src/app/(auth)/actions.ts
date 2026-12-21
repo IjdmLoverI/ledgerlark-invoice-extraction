@@ -6,10 +6,12 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/server/auth/auth";
+import { getContext } from "@/server/auth/session";
 import { clientAddress, type ThrottledAuthAction, throttleAuth, tooManyAttempts } from "@/server/auth/throttle";
 import { slugify } from "@/server/auth/workspace";
 import { db } from "@/server/db";
 import { member, organization } from "@/server/db/schema";
+import { createDemoVisitor, DEMO_LOGIN } from "@/server/demo/workspace";
 import { env } from "@/server/env";
 import { safeRedirectPath } from "@/server/http";
 
@@ -32,6 +34,25 @@ function messageOf(error: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
+const NOT_IN_DEMO = "Accounts are switched off in this demo. Open the demo workspace instead.";
+
+/** Signs the visitor in to a fresh private copy of the sample workspace. Returns an error message when it cannot. */
+async function openDemo(): Promise<string | null> {
+  const limited = await throttled("demo-workspace");
+  if (limited) return limited;
+  await auth().api.signInEmail({ body: await createDemoVisitor(), headers: await headers() });
+  return null;
+}
+
+export async function openDemoAction(): Promise<AuthFormState> {
+  if (!env().demoMode) redirect("/sign-up");
+  if (!(await getContext())) {
+    const error = await openDemo();
+    if (error) return { error };
+  }
+  redirect("/app");
+}
+
 const SignUp = z.object({
   name: z.string().trim().min(1, "Enter your name.").max(80),
   company: z.string().trim().max(80).optional(),
@@ -40,6 +61,7 @@ const SignUp = z.object({
 });
 
 export async function signUpAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
+  if (env().demoMode) return { error: NOT_IN_DEMO };
   const parsed = SignUp.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message, email: String(form.get("email") ?? "") };
   const { name, company, email: address, password } = parsed.data;
@@ -79,6 +101,11 @@ const SignIn = z.object({ email, password: z.string().min(1, "Enter your passwor
 export async function signInAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
   const parsed = SignIn.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message, email: String(form.get("email") ?? "") };
+  if (env().demoMode && parsed.data.email === DEMO_LOGIN.email && parsed.data.password === DEMO_LOGIN.password) {
+    const error = await openDemo();
+    if (error) return { error, email: parsed.data.email };
+    redirect(safeNext(form.get("next")));
+  }
   const limited = await throttled("sign-in", parsed.data.email);
   if (limited) return { error: limited, email: parsed.data.email };
   try {
@@ -90,6 +117,7 @@ export async function signInAction(_prev: AuthFormState, form: FormData): Promis
 }
 
 export async function magicLinkAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
+  if (env().demoMode) return { error: NOT_IN_DEMO };
   const parsed = email.safeParse(form.get("email"));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message, email: String(form.get("email") ?? "") };
   const limited = await throttled("magic-link", parsed.data);
