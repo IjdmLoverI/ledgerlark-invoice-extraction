@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ConfirmButton } from "@/components/app/confirm-button";
 import { CopyButton } from "@/components/app/copy-button";
-import { SubmitButton } from "@/components/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
 import { listApiKeys } from "@/server/api-keys/service";
@@ -105,16 +105,16 @@ export default async function ApiKeysPage() {
                       {key.revokedAt ? (
                         <Badge tone="bad">Revoked</Badge>
                       ) : manage ? (
-                        <form action={revokeApiKeyAction.bind(null, key.id)}>
-                          <SubmitButton
-                            variant="danger"
-                            size="sm"
-                            pendingLabel="Revoking…"
-                            aria-label={`Revoke ${key.name}`}
-                          >
-                            Revoke
-                          </SubmitButton>
-                        </form>
+                        <ConfirmButton
+                          action={revokeApiKeyAction.bind(null, key.id)}
+                          question="Integrations using this key stop working."
+                          confirmLabel="Revoke key"
+                          pendingLabel="Revoking…"
+                          variant="danger"
+                          aria-label={`Revoke ${key.name}`}
+                        >
+                          Revoke
+                        </ConfirmButton>
                       ) : (
                         <Badge tone="ok">Active</Badge>
                       )}
