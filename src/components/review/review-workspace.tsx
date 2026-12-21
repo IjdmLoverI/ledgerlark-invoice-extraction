@@ -391,7 +391,7 @@ export function ReviewWorkspace({ documentId, status, data, extraction, pages, n
               )}
             </span>
           </div>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted">

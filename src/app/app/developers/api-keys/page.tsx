@@ -62,7 +62,7 @@ export default async function ApiKeysPage() {
         {keys.length === 0 ? (
           <p className="p-5 text-sm text-muted">No keys yet.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full min-w-[640px] text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs tracking-wide text-muted uppercase">

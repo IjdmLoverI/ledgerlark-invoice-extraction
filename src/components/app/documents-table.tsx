@@ -65,7 +65,7 @@ export function DocumentsTable({ rows }: { rows: DocumentListItem[] }) {
           </a>
         ))}
       </div>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full min-w-[760px] text-sm">
           <caption className="sr-only">Documents</caption>
           <thead>
