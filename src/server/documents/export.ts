@@ -7,6 +7,8 @@ export const EXPORT_FORMATS = ["csv", "csv-lines", "xlsx", "json"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 type Cell = string | number | null;
+/** Excel reads a CSV as UTF-8 only when it starts with a byte order mark; without it "Café" becomes "CafÃ©". */
+const BOM = "\ufeff";
 
 const DOCUMENT_COLUMNS = [
   "document_id",
@@ -109,6 +111,30 @@ export function toCsv(header: readonly string[], rows: Cell[][]): string {
   return [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
+/** `invoice_number` → `Invoice number`: the workbook is read by people, the CSV and JSON by systems. */
+function heading(key: string): string {
+  const text = key.replace(/_/g, " ").replace(/\b(id|vat id|iban)\b/g, (word) => word.toUpperCase());
+  return text[0]!.toUpperCase() + text.slice(1);
+}
+
+const XLSX_DATES = new Set(["issue_date", "due_date", "approved_at"]);
+const XLSX_WIDTH: Record<string, number> = {
+  document_id: 26,
+  filename: 36,
+  vendor_name: 32,
+  description: 44,
+  vat_id: 18,
+  iban: 30,
+  validation: 24,
+};
+
+/** Real date cells, so the sheet can be sorted, filtered and grouped by month. */
+function xlsxCell(key: string, value: Cell): Cell | Date {
+  if (!XLSX_DATES.has(key) || typeof value !== "string") return value;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date;
+}
+
 async function toXlsx(docs: DocumentRow[]): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Ledgerlark";
@@ -116,11 +142,16 @@ async function toXlsx(docs: DocumentRow[]): Promise<Buffer> {
 
   const addSheet = (name: string, header: readonly string[], rows: Cell[][], moneyColumns: string[]) => {
     const sheet = workbook.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
-    sheet.columns = header.map((key) => ({ header: key, key, width: Math.max(12, key.length + 2) }));
-    for (const row of rows) sheet.addRow(row);
+    sheet.columns = header.map((key) => ({
+      header: heading(key),
+      key,
+      width: XLSX_WIDTH[key] ?? Math.max(12, key.length + 4),
+    }));
+    for (const row of rows) sheet.addRow(row.map((value, i) => xlsxCell(header[i]!, value)));
     sheet.getRow(1).font = { bold: true };
     sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: header.length } };
     for (const key of moneyColumns) sheet.getColumn(key).numFmt = "#,##0.00";
+    for (const key of header) if (XLSX_DATES.has(key)) sheet.getColumn(key).numFmt = "yyyy-mm-dd";
   };
 
   addSheet("Documents", DOCUMENT_COLUMNS, docs.map(documentRow), ["subtotal", "tax", "total"]);
@@ -139,13 +170,13 @@ export async function exportDocuments(
   switch (format) {
     case "csv":
       return {
-        body: toCsv(DOCUMENT_COLUMNS, docs.map(documentRow)),
+        body: BOM + toCsv(DOCUMENT_COLUMNS, docs.map(documentRow)),
         contentType: "text/csv; charset=utf-8",
         filename: `ledgerlark-documents-${stamp}.csv`,
       };
     case "csv-lines":
       return {
-        body: toCsv(LINE_COLUMNS, docs.flatMap(lineRows)),
+        body: BOM + toCsv(LINE_COLUMNS, docs.flatMap(lineRows)),
         contentType: "text/csv; charset=utf-8",
         filename: `ledgerlark-line-items-${stamp}.csv`,
       };

@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Members" };
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 const ROLE_HELP = [
-  ["Owner", "Everything, including billing and deleting the workspace."],
+  ["Owner", "Everything, including the plan and billing."],
   ["Admin", "Manage members, API keys and webhooks; delete documents."],
   ["Member", "Upload, review, approve and export documents."],
 ] as const;

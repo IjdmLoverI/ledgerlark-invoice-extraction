@@ -8,6 +8,7 @@ import { WEBHOOK_ENDPOINT_LIMIT } from "@/lib/plans";
 import { can } from "@/server/auth/permissions";
 import { requireContext } from "@/server/auth/session";
 import { getUsage } from "@/server/billing/quota";
+import { env } from "@/server/env";
 import { listDeliveries, listEndpoints } from "@/server/webhooks/service";
 import { redeliverAction } from "../actions";
 import { CreateEndpointForm, EndpointActions } from "./endpoint-forms";
@@ -75,7 +76,14 @@ export default async function WebhooksPage() {
         {manage ? (
           <div className="border-t border-line p-5">
             <h3 className="mb-4 text-sm font-semibold">Add an endpoint</h3>
-            <CreateEndpointForm suggestedUrl="http://localhost:3213/webhooks" atLimit={endpoints.length >= limit} />
+            <CreateEndpointForm
+              hint={
+                env().webhookAllowPrivateUrls
+                  ? "Local demo receiver: http://localhost:3213/webhooks"
+                  : "A public https address."
+              }
+              atLimit={endpoints.length >= limit}
+            />
           </div>
         ) : null}
       </Card>
@@ -97,8 +105,8 @@ export default async function WebhooksPage() {
                     <code className="font-mono text-xs text-ink">{d.eventType}</code>
                     <span className="min-w-0 flex-1 truncate text-xs text-muted">{d.url}</span>
                     <span className="text-xs text-muted tabular">
-                      {d.lastStatusCode ? `HTTP ${d.lastStatusCode}` : d.lastError ? "No response" : "—"} · {d.attempts}{" "}
-                      attempt{d.attempts === 1 ? "" : "s"}
+                      {d.lastStatusCode ? `HTTP ${d.lastStatusCode}` : d.attempts && d.lastError ? "No response" : "—"}{" "}
+                      · {d.attempts} attempt{d.attempts === 1 ? "" : "s"}
                     </span>
                     <time className="text-xs text-muted tabular" dateTime={d.createdAt.toISOString()}>
                       {fmt.format(d.createdAt)}
@@ -114,6 +122,7 @@ export default async function WebhooksPage() {
                           <span className="text-muted">{fmt.format(a.createdAt)}</span>
                         </li>
                       ))}
+                      {d.lastError?.startsWith("Not sent") ? <li>{d.lastError}</li> : null}
                       {d.status === "pending" && d.nextAttemptAt ? (
                         <li className="text-muted">Next attempt around {fmt.format(d.nextAttemptAt)}</li>
                       ) : null}

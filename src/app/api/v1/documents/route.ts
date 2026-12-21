@@ -4,6 +4,7 @@ import { BodyTooLargeError, readFormDataWithin } from "@/server/api/body";
 import { apiError } from "@/server/api/errors";
 import { toApiDocument } from "@/server/api/serialize";
 import { parseMetadata, uploadErrorResponse } from "@/server/api/upload";
+import { demoUploadLimit } from "@/server/auth/throttle";
 import { DOCUMENT_STATUSES, type DocumentStatus } from "@/server/db/schema";
 import { createDocument, InvalidCursorError, listDocuments } from "@/server/documents/service";
 import { env } from "@/server/env";
@@ -28,6 +29,8 @@ export async function POST(request: Request) {
   if (!(file instanceof File)) return apiError(400, "missing_file", "Add the document in a form field named `file`.");
   const metadata = parseMetadata(form.get("metadata"));
   if (metadata instanceof Error) return apiError(400, "invalid_metadata", metadata.message);
+  const limited = demoUploadLimit(request.headers);
+  if (limited) return apiError(429, "rate_limited", limited);
 
   try {
     const doc = await createDocument({

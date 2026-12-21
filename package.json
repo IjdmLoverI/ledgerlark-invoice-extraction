@@ -22,6 +22,7 @@
     "db:generate:pg": "drizzle-kit generate --config drizzle.pg.config.ts",
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
+    "demo:template": "tsx --env-file-if-exists=.env scripts/demo-template.ts",
     "samples": "tsx --env-file-if-exists=.env scripts/samples/generate.ts",
     "accuracy": "tsx --env-file-if-exists=.env scripts/accuracy.ts",
     "debug:layout": "tsx --env-file-if-exists=.env scripts/debug-layout.ts",
@@ -36,7 +37,7 @@
     "drizzle-orm": "0.45.4",
     "exceljs": "4.4.0",
     "lucide-react": "1.61.0",
-    "next": "16.4.3",
+    "next": "16.5.3",
     "openai": "7.43.0",
     "pdfjs-dist": "6.4.299",
     "react": "19.3.0",
@@ -56,7 +57,7 @@
     "@types/react-dom": "19.3.0",
     "drizzle-kit": "0.31.11",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.5.3",
     "pdf-lib": "1.17.1",
     "playwright-core": "1.64.0",
     "postcss": "8.5.30",
@@ -71,6 +72,7 @@
     "node": ">=22.13"
   },
   "overrides": {
+    "unzipper": "0.12.5",
     "uuid": "11.1.1",
     "@esbuild-kit/core-utils": {
       "esbuild": "0.25.12"

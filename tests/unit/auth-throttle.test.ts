@@ -60,4 +60,10 @@ describe("auth server action throttling", () => {
     expect(clientAddress(new Headers({ "x-real-ip": "203.0.113.6" }))).toBe("203.0.113.6");
     expect(clientAddress(new Headers())).toBe("unknown");
   });
+
+  it("looks past the CDN when two proxies are trusted, and never past the header", () => {
+    const viaCdn = new Headers({ "x-forwarded-for": "203.0.113.5, 198.51.100.1" });
+    expect(clientAddress(viaCdn, 2)).toBe("203.0.113.5");
+    expect(clientAddress(new Headers({ "x-forwarded-for": "203.0.113.5" }), 2)).toBe("203.0.113.5");
+  });
 });

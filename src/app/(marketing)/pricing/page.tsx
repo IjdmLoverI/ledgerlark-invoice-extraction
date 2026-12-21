@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PlanCards } from "@/components/plan-cards";
+import { env } from "@/server/env";
 
 export const metadata: Metadata = { title: "Pricing" };
 
@@ -33,7 +34,7 @@ export default function PricingPage() {
         </p>
       </div>
       <div className="mt-12">
-        <PlanCards />
+        <PlanCards demo={env().demoMode} />
       </div>
       <section aria-labelledby="pricing-faq" className="mx-auto mt-20 max-w-3xl">
         <h2 id="pricing-faq" className="font-display text-2xl font-semibold">

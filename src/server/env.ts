@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
 
@@ -17,6 +17,10 @@ function schema(isProd: boolean) {
     DATA_DIR: z.string().default("./.data"),
     BETTER_AUTH_SECRET: z.string().min(32).optional(),
     AUTH_RATE_LIMIT: bool(isProd),
+    TRUSTED_PROXY_HOPS: z.coerce.number().int().min(1).max(5).default(1),
+
+    DEMO_MODE: bool(false),
+    DEMO_TTL_HOURS: z.coerce.number().min(1).max(168).default(24),
 
     EMAIL_PROVIDER: z.enum(["dev", "resend"]).default("dev"),
     RESEND_API_KEY: z.string().optional(),
@@ -54,16 +58,26 @@ function fakeBillingSecret(authSecret: string): string {
   return `whsec_${createHmac("sha256", authSecret).update("ledgerlark:fake-billing-events").digest("hex").slice(0, 40)}`;
 }
 
+/** What a public demo must never do, whatever else is configured: call a paid API, charge a card or send email. */
+const DEMO_OVERRIDES = { EXTRACTOR: "demo", BILLING_PROVIDER: "fake", EMAIL_PROVIDER: "dev" } as const;
+
 function readEnv() {
   const isProd = process.env.NODE_ENV === "production";
   // `KEY=` lines copied from .env.example arrive as empty strings; treat them as unset.
   const source = Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== ""));
-  const raw = schema(isProd).parse(source);
+  const parsed = schema(isProd).parse(source);
+  const raw = parsed.DEMO_MODE ? { ...parsed, ...DEMO_OVERRIDES } : parsed;
+  const demoMode = parsed.DEMO_MODE;
 
   // `next build` evaluates modules without the runtime configuration; the server checks it when it starts.
   const building = process.env.NEXT_PHASE === "phase-production-build";
   if (isProd && !building) {
     if (!source.APP_URL) throw new Error("APP_URL is required in production (the public URL of the app)");
+    if (demoMode && !raw.BETTER_AUTH_SECRET) {
+      // A demo starts without any configuration. Kept in process.env so every server bundle reads the same value;
+      // a restart signs visitors out unless a secret is set.
+      raw.BETTER_AUTH_SECRET = process.env.BETTER_AUTH_SECRET = randomBytes(36).toString("base64");
+    }
     if (!raw.BETTER_AUTH_SECRET || raw.BETTER_AUTH_SECRET === DEV_AUTH_SECRET) {
       throw new Error("BETTER_AUTH_SECRET is required in production; generate one with `openssl rand -base64 48`");
     }
@@ -106,9 +120,13 @@ function readEnv() {
     uploadsDir: path.join(dataDir, "uploads"),
     authSecret,
     authRateLimit: raw.AUTH_RATE_LIMIT,
+    proxyHops: raw.TRUSTED_PROXY_HOPS,
+    demoMode,
+    demoTtlHours: raw.DEMO_TTL_HOURS,
     email: { provider: raw.EMAIL_PROVIDER, resendApiKey: raw.RESEND_API_KEY, from: raw.EMAIL_FROM },
-    // The dev mailbox shows every sign-in link, so a production server only exposes it on purpose.
-    devMailboxEnabled: raw.EMAIL_PROVIDER === "dev" && (!isProd || raw.DEV_MAILBOX_PUBLIC),
+    // The dev mailbox shows every sign-in link, so a production server only exposes it on purpose,
+    // and a public demo, where strangers share the server, never does.
+    devMailboxEnabled: raw.EMAIL_PROVIDER === "dev" && !demoMode && (!isProd || raw.DEV_MAILBOX_PUBLIC),
     extractor,
     anthropic: { apiKey: raw.ANTHROPIC_API_KEY, model: raw.LLM_MODEL, effort: raw.LLM_EFFORT },
     openai: { apiKey: raw.OPENAI_API_KEY, model: raw.OPENAI_MODEL },

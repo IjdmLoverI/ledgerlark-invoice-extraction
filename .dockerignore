@@ -1,0 +1,16 @@
+.git
+.github
+.next
+.data
+.cache
+node_modules
+coverage
+playwright-report
+test-results
+docs
+tests
+.env
+.env.*
+Dockerfile
+docker-compose.yml
+*.log

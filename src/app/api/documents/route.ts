@@ -4,6 +4,7 @@ import { BodyTooLargeError, readFormDataWithin } from "@/server/api/body";
 import { apiError } from "@/server/api/errors";
 import { can } from "@/server/auth/permissions";
 import { getContext } from "@/server/auth/session";
+import { demoUploadLimit } from "@/server/auth/throttle";
 import { QuotaExceededError } from "@/server/billing/quota";
 import { createDocument } from "@/server/documents/service";
 import { env } from "@/server/env";
@@ -33,6 +34,11 @@ export async function POST(request: Request) {
   const created: { id: string; filename: string }[] = [];
   const rejected: { filename: string; message: string }[] = [];
   for (const file of files) {
+    const limited = demoUploadLimit(request.headers);
+    if (limited) {
+      rejected.push({ filename: file.name, message: limited });
+      continue;
+    }
     try {
       const doc = await createDocument({
         organizationId: ctx.organization.id,

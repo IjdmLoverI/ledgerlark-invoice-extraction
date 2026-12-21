@@ -57,6 +57,12 @@ describe("CSV", () => {
     expect(String(lines.body).trim().split("\r\n")).toHaveLength(3);
     expect(String(lines.body)).toContain('"Brand workshop, half day"');
   });
+
+  it("starts with a byte order mark, so Excel does not garble accents", async () => {
+    for (const format of ["csv", "csv-lines"] as const) {
+      expect(String((await exportDocuments([doc], format)).body).startsWith("\ufeff")).toBe(true);
+    }
+  });
 });
 
 describe("XLSX and JSON", () => {
@@ -67,6 +73,18 @@ describe("XLSX and JSON", () => {
     expect(workbook.worksheets.map((w) => w.name)).toEqual(["Documents", "Line items"]);
     expect(workbook.getWorksheet("Documents")!.getRow(2).getCell(12).value).toBe(3907.83);
     expect(workbook.getWorksheet("Line items")!.rowCount).toBe(3);
+  });
+
+  it("writes dates as dates under headings a person can read", async () => {
+    const file = await exportDocuments([doc], "xlsx");
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(file.body as unknown as ExcelJS.Buffer);
+    const sheet = workbook.getWorksheet("Documents")!;
+    const headings = sheet.getRow(1).values as string[];
+    expect(headings).toEqual(expect.arrayContaining(["Document ID", "Vendor name", "Issue date", "VAT ID", "IBAN"]));
+    const issued = sheet.getRow(2).getCell(headings.indexOf("Issue date"));
+    expect(issued.value).toEqual(new Date("2026-10-14T00:00:00Z"));
+    expect(issued.numFmt).toBe("yyyy-mm-dd");
   });
 
   it("exports JSON with snake_case data", async () => {
