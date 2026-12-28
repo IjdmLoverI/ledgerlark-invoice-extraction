@@ -5,6 +5,7 @@ services:
   app:
     build: .
     init: true
+    restart: unless-stopped
     ports:
       - "127.0.0.1:${LEDGERLARK_PORT:-3320}:3203"
     environment:

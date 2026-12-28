@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetRateLimits } from "@/server/api/rate-limit";
-import { clientAddress, throttleAuth } from "@/server/auth/throttle";
+import { clientAddress, network, throttleAuth } from "@/server/auth/throttle";
 import { resetEnv } from "@/server/env";
 
 let previous: string | undefined;
@@ -43,6 +43,23 @@ describe("auth server action throttling", () => {
   it("limits sign-ups per client address", () => {
     const results = Array.from({ length: 6 }, (_, i) =>
       throttleAuth("sign-up", { address: "192.0.2.1", email: `new${i}@example.test` }, NOW),
+    );
+    expect(results.filter((wait) => wait > 0)).toHaveLength(1);
+  });
+
+  it("counts the addresses of one IPv6 network as one, and leaves IPv4 alone", () => {
+    const open = (address: string) => throttleAuth("demo-workspace", { address }, NOW);
+    const results = Array.from({ length: 11 }, (_, i) => open(`2001:db8:0:7::${i.toString(16)}`));
+    expect(results.filter((wait) => wait > 0)).toHaveLength(1);
+    expect(open("2001:db8:0:8::1")).toBe(0);
+    expect(open("203.0.113.1")).toBe(0);
+    expect(network("2001:0db8::1")).toBe(network("2001:db8:0:0:ffff::"));
+    expect(network("::ffff:203.0.113.1")).toBe("203.0.113.1");
+  });
+
+  it("limits new demo workspaces for everyone together, whatever their addresses", () => {
+    const results = Array.from({ length: 101 }, (_, i) =>
+      throttleAuth("demo-workspace", { address: `198.51.${i}.1` }, NOW),
     );
     expect(results.filter((wait) => wait > 0)).toHaveLength(1);
   });

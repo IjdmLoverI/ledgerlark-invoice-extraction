@@ -11,11 +11,18 @@ export function imageSize(bytes: Uint8Array): { width: number; height: number } 
   if (bytes.length > 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
     let offset = 2;
     while (offset + 9 < bytes.length) {
-      if (bytes[offset] !== 0xff) {
+      const marker = bytes[offset + 1]!;
+      // Decoders skip stray bytes and repeated 0xFF fill bytes between segments, so this has to as well.
+      if (bytes[offset] !== 0xff || marker === 0xff || marker === 0x00) {
         offset++;
         continue;
       }
-      const marker = bytes[offset + 1]!;
+      // Restart and TEM markers carry no length; image data starts after 0xDA, and a frame must come before it.
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        offset += 2;
+        continue;
+      }
+      if (marker === 0xda) return null;
       const length = view.getUint16(offset + 2);
       const isFrame = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
       if (isFrame) return { height: view.getUint16(offset + 5), width: view.getUint16(offset + 7) };

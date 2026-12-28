@@ -60,6 +60,14 @@ export async function revokeApiKey(organizationId: string, id: string): Promise<
   if (rows.length === 0) throw new ApiKeyError("Key not found or already revoked.");
 }
 
+/** Revokes every key a person created in this workspace. */
+export async function revokeKeysOf(organizationId: string, userId: string): Promise<void> {
+  await db()
+    .update(apiKeys)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(apiKeys.organizationId, organizationId), eq(apiKeys.createdById, userId), isNull(apiKeys.revokedAt)));
+}
+
 export type ApiPrincipal = { keyId: string; organizationId: string; scopes: ApiKeyScope[] };
 
 /** Resolves a presented secret to its key. Revoked and malformed keys resolve to null. */

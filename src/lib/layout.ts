@@ -50,6 +50,7 @@ export function unionBBox(boxes: readonly BBox[]): BBox {
 }
 
 type RawToken = Token & { page: number };
+type Row = { tokens: RawToken[]; centers: number; heights: number };
 
 /**
  * Groups positioned tokens into reading-order lines and splits each line into
@@ -67,19 +68,22 @@ export function buildLines(tokens: readonly RawToken[], pages: readonly PageInfo
   const lines: Line[] = [];
   for (const page of [...byPage.keys()].sort((a, b) => a - b)) {
     const pageTokens = byPage.get(page)!.sort((a, b) => centerY(a) - centerY(b) || a.bbox.x - b.bbox.x);
-    const rows: RawToken[][] = [];
+    // Tokens arrive from top to bottom, so only the newest row can still take one. Running sums keep
+    // this linear: a hostile page can hold tens of thousands of tokens.
+    const rows: Row[] = [];
     for (const token of pageTokens) {
-      const row = rows.find((r) => sameRow(r, token));
-      if (row) row.push(token);
-      else rows.push([token]);
+      let row = rows[rows.length - 1];
+      if (!row || !sameRow(row, token)) rows.push((row = { tokens: [], centers: 0, heights: 0 }));
+      row.tokens.push(token);
+      row.centers += centerY(token);
+      row.heights += token.bbox.h;
     }
-    rows.sort((a, b) => avgCenterY(a) - avgCenterY(b));
     const info = pages.find((p) => p.index === page);
     // Boxes are fractions of width and height; convert heights to width units for gap tests.
     const aspect = info ? info.height / info.width : 1.414;
 
     for (const row of rows) {
-      lines.push(makeLine(lines.length, page, row, aspect));
+      lines.push(makeLine(lines.length, page, row.tokens, aspect));
     }
   }
   return lines;
@@ -105,14 +109,9 @@ function centerY(t: { bbox: BBox }): number {
   return t.bbox.y + t.bbox.h / 2;
 }
 
-function avgCenterY(row: readonly RawToken[]): number {
-  return row.reduce((acc, t) => acc + centerY(t), 0) / row.length;
-}
-
-function sameRow(row: readonly RawToken[], token: RawToken): boolean {
-  const rowCenter = avgCenterY(row);
-  const rowHeight = row.reduce((acc, t) => acc + t.bbox.h, 0) / row.length;
-  return Math.abs(rowCenter - centerY(token)) < Math.min(rowHeight, token.bbox.h) * 0.5;
+function sameRow({ tokens, centers, heights }: Row, token: RawToken): boolean {
+  const offset = Math.abs(centers / tokens.length - centerY(token));
+  return offset < Math.min(heights / tokens.length, token.bbox.h) * 0.5;
 }
 
 function splitSegments(row: readonly Token[], aspect: number): Segment[] {
@@ -143,8 +142,4 @@ function splitSegments(row: readonly Token[], aspect: number): Segment[] {
   }
   flush();
   return segments;
-}
-
-export function layoutText(layout: DocumentLayout): string {
-  return layout.lines.map((l) => l.text).join("\n");
 }

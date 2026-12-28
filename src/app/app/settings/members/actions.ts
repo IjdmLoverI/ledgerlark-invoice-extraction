@@ -80,7 +80,7 @@ export async function removeMemberAction(memberId: string): Promise<FormState> {
     return { error: message(error) };
   }
   revalidatePath("/app/settings/members");
-  return { ok: "Member removed." };
+  return { ok: "Member removed. API keys they created no longer work." };
 }
 
 export async function renameWorkspaceAction(_prev: FormState, form: FormData): Promise<FormState> {

@@ -10,6 +10,7 @@ import { closeDb, db } from "../src/server/db";
 import { documents, user } from "../src/server/db/schema";
 import { approveDocument } from "../src/server/documents/service";
 import { importSamples } from "../src/server/documents/samples";
+import { env } from "../src/server/env";
 import { drainQueue } from "../src/server/queue/queue";
 import { terminateOcr } from "../src/server/pipeline/text/ocr";
 import { registerJobs } from "../src/server/worker";
@@ -18,6 +19,11 @@ const email = process.env.SEED_EMAIL ?? "demo@ledgerlark.test";
 const password = process.env.SEED_PASSWORD ?? "demo-password-2026";
 
 async function main() {
+  const local = ["localhost", "127.0.0.1"].includes(new URL(env().appUrl).hostname);
+  if (!process.env.SEED_PASSWORD && (env().isProd || !local)) {
+    throw new Error("The default password is published in this repository. Set SEED_PASSWORD to seed this server.");
+  }
+
   const [existing] = await db().select().from(user).where(eq(user.email, email));
   if (existing) {
     console.log(`${email} already exists; nothing to do.`);

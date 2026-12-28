@@ -4,6 +4,7 @@ import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink, organization } from "better-auth/plugins";
 import { asc, eq } from "drizzle-orm";
+import { revokeKeysOf } from "@/server/api-keys/service";
 import { db } from "@/server/db";
 import * as schema from "@/server/db/schema";
 import { sendEmail } from "@/server/email";
@@ -87,13 +88,19 @@ function createAuth() {
         organizationLimit: config.demoMode ? 2 : 10,
         creatorRole: "owner",
         invitationExpiresIn: 60 * 60 * 24 * 7,
-        // Enforced here rather than only in the members page action, because the plugin's own
-        // /api/auth/organization/* routes are reachable directly.
+        // An invitation belongs to whoever can read its address, not to whoever signs up with it.
+        requireEmailVerificationOnInvitation: true,
+        disableOrganizationDeletion: true,
+        // Enforced here rather than in the members page action, so every caller of the plugin obeys them.
         membershipLimit: (_user, org) => seatLimit(org.id),
         organizationHooks: {
           async beforeCreateInvitation({ inviter, organization: org }) {
             const problem = verifiedEmailError(inviter) ?? (await seatLimitMessage(org.id));
             if (problem) throw new APIError("FORBIDDEN", { message: problem });
+          },
+          // A key works without its creator, so a colleague who left would keep reading every document.
+          async afterRemoveMember({ member: removed, organization: org }) {
+            await revokeKeysOf(org.id, removed.userId);
           },
         },
         async sendInvitationEmail({ id, email, organization: org, inviter }) {
