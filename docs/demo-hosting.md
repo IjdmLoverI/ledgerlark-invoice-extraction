@@ -6,14 +6,14 @@ One container, one port, no external services and no keys. It runs anywhere that
 
 ```bash
 docker build -t ledgerlark .
-docker run -d --init --memory 1g -p 3203:3203 \
+docker run -d --init --restart unless-stopped --memory 1g -p 127.0.0.1:3203:3203 \
   -e DEMO_MODE=true \
   -e APP_URL=https://demo.example.com \
   -e MAX_UPLOAD_MB=5 -e MAX_PAGES_PER_DOCUMENT=5 \
   ledgerlark
 ```
 
-Put a reverse proxy with HTTPS in front. Health check: `GET /healthz` answers `200 {"status":"ok"}`, or `503` when the database cannot be read.
+Put a reverse proxy with HTTPS in front, on the same machine: the port is bound to localhost because a visitor who reaches the app past the proxy can choose the address that the limits below count. Health check: `GET /healthz` answers `200 {"status":"ok"}`, or `503` when the database cannot be read.
 
 | Need   | Value                                                                                                                                                 |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -42,6 +42,6 @@ Leave the disk ephemeral. The image already contains the samples in processed fo
 - **Nothing is kept.** A workspace, its files and its jobs are deleted after `DEMO_TTL_HOURS`. Past 300 workspaces the oldest go earlier. The app asks visitors not to upload real documents.
 - **No accounts, no email.** Sign-up, sign-in links and the mailbox page are closed, and Better Auth's own routes answer 404. The app stores no visitor's name, email or password. An address typed into an invitation is deleted with the workspace.
 - **No bills.** Demo mode forces the rule-based extractor, the simulated checkout and the local mailbox, even if API keys are present in the environment.
-- **Limits.** Per address: 10 new workspaces per 10 minutes and 20 uploads per hour. Files are capped in size and pages. Webhooks: 20 per hour for a workspace, 200 for the whole server, only to public https addresses.
+- **Limits.** Per address (IPv6: per /64 network): 10 new workspaces per 10 minutes and 20 uploads per hour. For everyone together: 100 new workspaces per hour. Files are capped in size and pages. Webhooks: 5 endpoints per workspace, 20 deliveries per hour for a workspace, 200 for the whole server, only to public https addresses.
 
 Limits are kept in memory, so run a single instance.

@@ -7,7 +7,7 @@ The demo runs on SQLite so it starts with no services. The schema is written to 
 - `tests/unit/schema-parity.test.ts` fails if the two drift apart (tables, columns, nullability, primary keys, index names).
 - `drizzle-pg/` holds the generated Postgres migration; regenerate it with `npm run db:generate:pg`.
 
-All queries go through Drizzle's query builder with `await`, so the query code itself is dialect-neutral.
+All queries go through Drizzle's query builder with `await`, so most query code is dialect-neutral. The exceptions are the document search, which uses SQLite's `json_extract`, and the quota check below.
 
 ## Switching
 
@@ -35,6 +35,7 @@ All queries go through Drizzle's query builder with `await`, so the query code i
 ## What changes in behaviour
 
 - **Queue claims.** SQLite serialises writes, so `UPDATE ... WHERE id IN (SELECT ... LIMIT 1) RETURNING` is enough. With several app instances on Postgres, add `FOR UPDATE SKIP LOCKED` to the inner select (Drizzle: `.for("update", { skipLocked: true })`) so two workers never take the same job.
-- **Quota reservation.** `reservePages` relies on SQLite's synchronous driver. On Postgres wrap the check and the insert in `db.transaction()` and lock the workspace's `subscriptions` row with `FOR UPDATE`.
-- **Storage.** Uploads live on local disk (`DATA_DIR/uploads`). Several instances need shared storage: implement the four functions in `src/server/storage.ts` against S3, R2 or GCS.
+- **Quota reservation.** `reservePages` checks and inserts in one transaction of SQLite's synchronous driver (`.get()`, `.run()`). On Postgres make that transaction asynchronous and lock the workspace's `subscriptions` row with `FOR UPDATE` in it.
+- **Document search.** Replace `json_extract(data, '$.vendorName')` in `listDocuments` with `data->>'vendorName'`, the same for the invoice number.
+- **Storage.** Uploads live on local disk (`DATA_DIR/uploads`). Several instances need shared storage: implement the functions in `src/server/storage.ts` against S3, R2 or GCS.
 - **Rate limiting** of API keys is in memory per process; use Redis or the database when running more than one instance.

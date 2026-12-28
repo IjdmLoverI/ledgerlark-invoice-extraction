@@ -40,33 +40,35 @@ With an empty `.env` everything runs offline. A banner in the app says which par
 
 ## Environment
 
-| Variable                                                                                  | Default                      | Purpose                                                                                          |
-| ----------------------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------ |
-| `APP_URL`                                                                                 | `http://localhost:3203`      | Public URL (links in emails, Stripe redirects); required in production                           |
-| `DEMO_MODE`                                                                               | `false`                      | Public demo: private sample workspaces, no accounts, no paid providers even if keys are set      |
-| `DEMO_TTL_HOURS`                                                                          | `24`                         | How long a demo workspace lives                                                                  |
-| `DATABASE_URL`                                                                            | `file:./.data/ledgerlark.db` | SQLite file ([Postgres](postgres.md))                                                            |
-| `DATA_DIR`                                                                                | `./.data`                    | Uploads and page renders                                                                         |
-| `BETTER_AUTH_SECRET`                                                                      | dev value                    | Session signing and key derivation; required in production, random per start in demo mode        |
-| `EXTRACTOR`                                                                               | `auto`                       | `auto`, `demo`, `anthropic` or `openai`                                                          |
-| `ANTHROPIC_API_KEY`                                                                       |                              | Enables Claude                                                                                   |
-| `LLM_MODEL`                                                                               | `claude-opus-5-5`            | Use `claude-sonnet-5-5` or `claude-haiku-5-5` for lower cost and latency                         |
-| `LLM_EFFORT`                                                                              | `medium`                     | `low` … `max`                                                                                    |
-| `OPENAI_API_KEY`, `OPENAI_MODEL`                                                          | `gpt-5.5`                    | Optional OpenAI extractor                                                                        |
-| `BILLING_PROVIDER`                                                                        | `fake`                       | `fake` or `stripe`                                                                               |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_BUSINESS` |                              | Stripe test mode                                                                                 |
-| `FAKE_STRIPE_WEBHOOK_SECRET`                                                              | derived from the auth secret | Signs the fake provider's in-process events (tests only)                                         |
-| `EMAIL_PROVIDER`                                                                          | `dev`                        | `dev` or `resend`                                                                                |
-| `RESEND_API_KEY`, `EMAIL_FROM`                                                            |                              | Real email                                                                                       |
-| `AUTH_RATE_LIMIT`                                                                         | `on` in production           | Rate limits on sign-in, magic links, sign-up, demo workspaces and demo uploads                   |
-| `TRUSTED_PROXY_HOPS`                                                                      | `1`                          | Proxies in front of the app; the client address for rate limits is that many hops from the right |
-| `DEV_MAILBOX_PUBLIC`                                                                      | `false`                      | Expose `/dev/mailbox` on a production server (it shows sign-in links)                            |
-| `MAX_UPLOAD_MB`, `MAX_PAGES_PER_DOCUMENT`                                                 | `10`, `20`                   | Upload limits (5 and 5 in `docker-compose.yml`)                                                  |
-| `QUEUE_CONCURRENCY`, `QUEUE_POLL_MS`                                                      | `2`, `750`                   | Worker tuning                                                                                    |
-| `WEBHOOK_ALLOW_PRIVATE_URLS`                                                              | `true` in dev                | Allow localhost/private webhook targets                                                          |
-| `OCR_CACHE_DIR`, `OCR_LANG_PATH`                                                          | `.cache/tesseract`           | OCR data                                                                                         |
+| Variable                                                                                  | Default                      | Purpose                                                                                                                                |
+| ----------------------------------------------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_URL`                                                                                 | `http://localhost:3203`      | Public URL (links in emails, Stripe redirects); required in production                                                                 |
+| `DEMO_MODE`                                                                               | `false`                      | Public demo: private sample workspaces, no accounts, no paid providers even if keys are set                                            |
+| `DEMO_TTL_HOURS`                                                                          | `24`                         | How long a demo workspace lives                                                                                                        |
+| `DATABASE_URL`                                                                            | `file:./.data/ledgerlark.db` | SQLite file ([Postgres](postgres.md))                                                                                                  |
+| `DATA_DIR`                                                                                | `./.data`                    | Uploads and page renders                                                                                                               |
+| `BETTER_AUTH_SECRET`                                                                      | dev value                    | Session signing and key derivation; required in production, random per start in demo mode                                              |
+| `EXTRACTOR`                                                                               | `auto`                       | `auto`, `demo`, `anthropic` or `openai`                                                                                                |
+| `ANTHROPIC_API_KEY`                                                                       |                              | Enables Claude                                                                                                                         |
+| `LLM_MODEL`                                                                               | `claude-opus-5-5`            | Any current Claude model, see [model choice](extraction.md#3-extractors-srcserverpipelineextract)                                      |
+| `LLM_EFFORT`                                                                              | `medium`                     | `low` … `max`, for Claude and for OpenAI models that reason (`max` only where the model has it)                                        |
+| `LLM_PRICE_INPUT`, `LLM_PRICE_OUTPUT`                                                     |                              | USD per million tokens of the configured model; adds a cost estimate to the log and to `npm run accuracy`                              |
+| `OPENAI_API_KEY`, `OPENAI_MODEL`                                                          | `gpt-5.5`                    | Optional OpenAI extractor                                                                                                              |
+| `BILLING_PROVIDER`                                                                        | `fake`                       | `fake` or `stripe`                                                                                                                     |
+| `ALLOW_FAKE_BILLING`                                                                      | `false`                      | A production server with a paid model refuses to start on `fake` billing, which gives everyone a free paid plan, unless this is `true` |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_BUSINESS` |                              | Stripe test mode                                                                                                                       |
+| `FAKE_STRIPE_WEBHOOK_SECRET`                                                              | derived from the auth secret | Signs the fake provider's in-process events (tests only)                                                                               |
+| `EMAIL_PROVIDER`                                                                          | `dev`                        | `dev` or `resend`                                                                                                                      |
+| `RESEND_API_KEY`, `EMAIL_FROM`                                                            |                              | Real email                                                                                                                             |
+| `AUTH_RATE_LIMIT`                                                                         | `on` in production           | Rate limits on sign-in, magic links, sign-up, demo workspaces and demo uploads                                                         |
+| `TRUSTED_PROXY_HOPS`                                                                      | `1`                          | Proxies in front of the app; the client address for rate limits is that many hops from the right                                       |
+| `DEV_MAILBOX_PUBLIC`                                                                      | `false`                      | Expose `/dev/mailbox` on a production server (it shows sign-in links)                                                                  |
+| `MAX_UPLOAD_MB`, `MAX_PAGES_PER_DOCUMENT`                                                 | `10`, `20`                   | Upload limits (5 and 5 in `docker-compose.yml`)                                                                                        |
+| `QUEUE_CONCURRENCY`, `QUEUE_POLL_MS`                                                      | `2`, `750`                   | Worker tuning                                                                                                                          |
+| `WEBHOOK_ALLOW_PRIVATE_URLS`                                                              | `true` in dev                | Allow localhost/private webhook targets                                                                                                |
+| `OCR_CACHE_DIR`, `OCR_LANG_PATH`                                                          | `.cache/tesseract`           | OCR data                                                                                                                               |
 
-Scripts read a few more: `SEED_EMAIL` and `SEED_PASSWORD` for `npm run seed`, `WEBHOOK_RECEIVER_PORT` (default `3213`) and `WEBHOOK_SECRET` for `npm run webhook:receiver`.
+Scripts read a few more: `SEED_EMAIL` and `SEED_PASSWORD` for `npm run seed` (the password is required anywhere but on localhost), `WEBHOOK_RECEIVER_PORT` (default `3213`) and `WEBHOOK_SECRET` for `npm run webhook:receiver`.
 
 ## Tests and tools
 
@@ -75,7 +77,7 @@ npm run lint && npm run format:check && npm run typecheck
 npm test                 # Vitest: unit and integration
 npx playwright install chromium   # once, or set PW_CHANNEL=chrome to use installed Chrome
 npm run e2e              # builds, starts the app, a demo server and the webhook receiver, runs Playwright
-npm run accuracy         # field-level accuracy of the extractor on samples/
+npm run accuracy         # accuracy by field and by confidence, time and tokens, on samples/
 npm run debug:layout -- samples/cafe-lumen-receipt.pdf   # the lines and columns the extractor sees
 npm run screenshots      # regenerates docs/screenshots
 ```
