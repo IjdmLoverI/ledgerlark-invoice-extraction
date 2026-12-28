@@ -63,7 +63,7 @@ One Next.js app with a queue inside it; no other services. More: [architecture a
 
 ## Tests
 
-290 unit and integration tests cover the extraction of every sample, the checks, exports, quotas, billing events, the API and the demo's limits. 13 browser tests go through the product as a user does, on a desktop and at phone width, and check accessibility. `npm run accuracy` scores an extractor by field and by confidence, with its time and tokens. The rules get all 360 fields of the bundled samples right; they were tuned on them, so read that as a regression check and not as accuracy on your documents.
+292 unit and integration tests cover the extraction of every sample, the checks, exports, quotas, billing events, the API and the demo's limits. 13 browser tests go through the product as a user does, on a desktop and at phone width, and check accessibility. `npm run accuracy` scores an extractor by field and by confidence, with its time and tokens. The rules get all 360 fields of the bundled samples right; they were tuned on them, so read that as a regression check and not as accuracy on your documents.
 
 CI runs lint, types and all tests on every pull request, then builds the Docker demo and tests that too. Commands: [configuration](docs/configuration.md#tests-and-tools).
 
