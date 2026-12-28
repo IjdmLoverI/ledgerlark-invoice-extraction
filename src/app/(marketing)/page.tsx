@@ -45,7 +45,7 @@ const FEATURES = [
   {
     icon: Gauge,
     title: "Confidence per field",
-    body: "Low-confidence values are flagged so reviewers spend time only where it matters.",
+    body: "Values the extractor was less sure of are flagged, so a reviewer knows where to look first.",
   },
   {
     icon: Calculator,

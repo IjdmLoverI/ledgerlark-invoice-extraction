@@ -52,9 +52,9 @@ The model gets text, never the page image. That gives every value a place on the
 
 **Limits before the call.** A document with more than 60,000 characters on a page or 200,000 in total is refused before anything is sent: a tiny PDF can hold megabytes of text. The uploader needs a confirmed email address when a paid model is configured.
 
-**Failures.** One call may take 8 minutes, SDK retry included. Reaching that, refusals, answers cut off at the output limit, answers that break the schema and 4xx errors are permanent. Rate limits (429), 408, 409, 5xx, dropped connections and Claude's `schema_enforcement_failed` can pass, so the queue tries again, up to 3 attempts in all.
+**Failures.** One call may take 8 minutes, SDK retry included. Reaching that, refusals, answers cut off at the output limit, answers that break the schema and 4xx errors are permanent. Rate limits (429), 408, 409, 5xx, dropped connections and Claude's `schema_enforcement_failed` can pass, so the queue tries again: 3 attempts in all, each with at most one immediate retry by the SDK.
 
-**Cost and time.** The tokens billed, the model and the duration are stored with each extraction and logged, also for answers that could not be used. Set `LLM_PRICE_INPUT` and `LLM_PRICE_OUTPUT` (USD per million tokens) to see an estimated cost; no prices are built in.
+**Cost and time.** The tokens billed, the model and the duration are stored with each extraction and logged. An answer that could not be used is billed too; its tokens are only in the log. Set `LLM_PRICE_INPUT` and `LLM_PRICE_OUTPUT` (USD per million tokens) to see an estimated cost; no prices are built in.
 
 **Model choice.** The default is not the result of a comparison: no Claude or OpenAI model has been run against these samples. To choose one, run `EXTRACTOR=anthropic LLM_MODEL=claude-sonnet-5-6 npm run accuracy` (this costs API calls) and compare accuracy, time and tokens. `LLM_EFFORT=low` is worth including.
 
@@ -87,7 +87,7 @@ On the 12 bundled samples (7 PDFs, 4 PNGs, 1 rotated, noisy JPG scan) the rules 
 | 0.80 to 0.89        | 46 / 46   |
 | below 0.80, flagged | 17 / 17   |
 
-Nothing is wrong in any band, so this says that the rules fit these samples and that the flagged values were flagged needlessly. It does not say what 0.9 is worth on other documents. For that, score documents of your own: put each file with its JSON into `samples/`. The number to watch is the last line of the report, the wrong values that were not flagged. The report also shows the time for text and for extraction, and the tokens when a model did the work.
+Nothing is wrong in any band, so this says that the rules fit these samples and that the flagged values were flagged needlessly. It does not say what 0.9 is worth on other documents. For that, score documents of your own: put each file with its JSON into `samples/`. The number to watch is "Wrong with a confidence of 0.8 or more, so not flagged". The report also shows the time for text and for extraction, and the tokens when a model did the work.
 
 `tests/unit/extractor-samples.test.ts` requires all 360 and names every field that comes out wrong.
 
