@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useState, useTransition } from "react";
+import { ConfirmButton } from "@/components/app/confirm-button";
 import { SecretReveal } from "@/components/app/copy-button";
 import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ const EVENTS = [
 ] as const;
 
 /** Stays mounted at the plan's endpoint limit so a freshly shown secret is not lost on re-render. */
-export function CreateEndpointForm({ suggestedUrl, atLimit }: { suggestedUrl: string; atLimit: boolean }) {
+export function CreateEndpointForm({ hint, atLimit }: { hint: string; atLimit: boolean }) {
   const [state, action] = useActionState<CreateEndpointState, FormData>(createEndpointAction, undefined);
   return (
     <div className="space-y-4">
@@ -45,7 +46,7 @@ export function CreateEndpointForm({ suggestedUrl, atLimit }: { suggestedUrl: st
       ) : (
         <form action={action} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Endpoint URL" htmlFor="webhook-url" hint={`Local demo receiver: ${suggestedUrl}`}>
+            <Field label="Endpoint URL" htmlFor="webhook-url" hint={hint}>
               <Input
                 id="webhook-url"
                 name="url"
@@ -146,14 +147,15 @@ export function EndpointActions({ id, enabled }: { id: string; enabled: boolean 
         >
           Rotate secret
         </Button>
-        <Button
-          size="sm"
+        <ConfirmButton
+          action={() => deleteEndpointAction(id)}
+          question="Delete this endpoint and its delivery log?"
+          confirmLabel="Yes, delete"
+          pendingLabel="Deleting…"
           variant="danger"
-          disabled={pending}
-          onClick={() => startTransition(() => deleteEndpointAction(id))}
         >
           Delete
-        </Button>
+        </ConfirmButton>
       </div>
       {secret ? <SecretReveal title="Signing secret" secret={secret} note="Keep it server-side." /> : null}
       {note ? (

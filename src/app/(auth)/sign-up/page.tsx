@@ -3,12 +3,14 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { getContext } from "@/server/auth/session";
+import { env } from "@/server/env";
 import { SignUpForm } from "./sign-up-form";
 
 export const metadata: Metadata = { title: "Create account" };
 
 export default async function SignUpPage() {
   if (await getContext()) redirect("/app");
+  if (env().demoMode) redirect("/sign-in");
   return (
     <Card className="p-6 sm:p-8">
       <h1 className="text-2xl font-semibold">Start with 50 free pages</h1>

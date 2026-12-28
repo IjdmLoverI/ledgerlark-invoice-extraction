@@ -81,7 +81,14 @@ export default async function AcceptInvitePage({ params, searchParams }: PagePro
         </p>
       ) : null}
       {ctx ? (
-        sameUser ? (
+        sameUser && !ctx.user.emailVerified ? (
+          <p className="mt-6 rounded-md bg-lark-soft px-3 py-2 text-sm text-warn">
+            Confirm your email address first: open the link we emailed you, then come back to this invitation.{" "}
+            <Link href="/app" className="underline">
+              Send a new link
+            </Link>
+          </p>
+        ) : sameUser ? (
           <form action={acceptAction.bind(null, id)} className="mt-6">
             <SubmitButton className="w-full" pendingLabel="Joining…">
               Accept and open the workspace

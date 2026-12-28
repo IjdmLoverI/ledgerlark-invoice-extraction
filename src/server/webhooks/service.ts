@@ -1,5 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { WEBHOOK_ENDPOINT_LIMIT } from "@/lib/plans";
+import { takeToken } from "@/server/api/rate-limit";
+import type { ApiDocument } from "@/server/api/schemas";
 import { db } from "@/server/db";
 import { webhookAttempts, webhookDeliveries, webhookEndpoints } from "@/server/db/schema";
 import { env } from "@/server/env";
@@ -39,6 +41,14 @@ export async function listEndpoints(organizationId: string) {
     .orderBy(desc(webhookEndpoints.createdAt));
 }
 
+/** Every event is stored once per endpoint, so a public demo does not hand strangers the 100 of the Business plan. */
+const DEMO_ENDPOINT_LIMIT = 5;
+
+export function endpointLimit(plan: keyof typeof WEBHOOK_ENDPOINT_LIMIT): number {
+  const limit = WEBHOOK_ENDPOINT_LIMIT[plan];
+  return env().demoMode ? Math.min(limit, DEMO_ENDPOINT_LIMIT) : limit;
+}
+
 export async function createEndpoint(
   organizationId: string,
   input: { url: string; description?: string | null; events: string[]; plan: keyof typeof WEBHOOK_ENDPOINT_LIMIT },
@@ -51,9 +61,14 @@ export async function createEndpoint(
   if (events.length === 0) throw new WebhookError("Choose at least one event.");
 
   const existing = await listEndpoints(organizationId);
-  const limit = WEBHOOK_ENDPOINT_LIMIT[input.plan];
+  const limit = endpointLimit(input.plan);
   if (existing.length >= limit) {
-    throw new WebhookError(`Your plan allows ${limit} webhook endpoint${limit === 1 ? "" : "s"}. Upgrade for more.`);
+    const allows = `${limit} webhook endpoint${limit === 1 ? "" : "s"}`;
+    throw new WebhookError(
+      limit < WEBHOOK_ENDPOINT_LIMIT[input.plan]
+        ? `This demo allows ${allows}.`
+        : `Your plan allows ${allows}. Upgrade for more.`,
+    );
   }
 
   const secret = `whsec_${randomBase62(32)}`;
@@ -111,8 +126,24 @@ function buildEvent(type: WebhookEventType, data: Record<string, unknown>): Webh
   return { id: newId("evt"), object: "event", type, created: Math.floor(Date.now() / 1000), data };
 }
 
-async function queueDelivery(organizationId: string, endpointId: string, event: WebhookEvent) {
+const DEMO_LIMIT_ERROR = "Not sent: the demo's hourly webhook limit was reached.";
+
+/** Strangers choose the target in a public demo, so it sends few webhooks: 20 an hour each, 200 for everyone. */
+function overDemoLimit(organizationId: string): boolean {
+  if (!env().demoMode) return false;
+  const take = (key: string, capacity: number) =>
+    takeToken(`demo-webhook:${key}`, { capacity, refillPerSecond: capacity / 3600 }).ok;
+  return !take(organizationId, 20) || !take("all", 200);
+}
+
+async function queueDelivery(
+  organizationId: string,
+  endpointId: string,
+  event: WebhookEvent,
+  documentId: string | null = null,
+) {
   const id = newId("whd");
+  const refused = overDemoLimit(organizationId);
   await db()
     .insert(webhookDeliveries)
     .values({
@@ -121,10 +152,13 @@ async function queueDelivery(organizationId: string, endpointId: string, event: 
       organizationId,
       eventId: event.id,
       eventType: event.type,
-      payload: JSON.stringify(event),
-      nextAttemptAt: new Date(),
+      documentId,
+      // A refused delivery is only a line in the log: it keeps no payload and cannot be sent later.
+      ...(refused
+        ? { payload: "", status: "failed" as const, lastError: DEMO_LIMIT_ERROR }
+        : { payload: JSON.stringify(event), nextAttemptAt: new Date() }),
     });
-  await enqueue(DELIVERY_JOB, { deliveryId: id }, { maxAttempts: MAX_DELIVERY_ATTEMPTS });
+  if (!refused) await enqueue(DELIVERY_JOB, { deliveryId: id }, { maxAttempts: MAX_DELIVERY_ATTEMPTS });
   return id;
 }
 
@@ -132,7 +166,7 @@ async function queueDelivery(organizationId: string, endpointId: string, event: 
 export async function emitEvent(
   organizationId: string,
   type: (typeof WEBHOOK_EVENTS)[number],
-  data: Record<string, unknown>,
+  data: { document: ApiDocument },
 ) {
   const endpoints = await db()
     .select({ id: webhookEndpoints.id, events: webhookEndpoints.events })
@@ -141,7 +175,7 @@ export async function emitEvent(
   const targets = endpoints.filter((e) => e.events.includes(type));
   if (targets.length === 0) return null;
   const event = buildEvent(type, data);
-  for (const endpoint of targets) await queueDelivery(organizationId, endpoint.id, event);
+  for (const endpoint of targets) await queueDelivery(organizationId, endpoint.id, event, data.document.id);
   return event;
 }
 
@@ -157,6 +191,14 @@ export async function redeliver(organizationId: string, deliveryId: string) {
     .from(webhookDeliveries)
     .where(and(eq(webhookDeliveries.id, deliveryId), eq(webhookDeliveries.organizationId, organizationId)));
   if (!delivery) throw new WebhookError("Delivery not found.");
+  if (!delivery.payload) return;
+  if (overDemoLimit(organizationId)) {
+    await db()
+      .update(webhookDeliveries)
+      .set({ lastError: DEMO_LIMIT_ERROR })
+      .where(eq(webhookDeliveries.id, deliveryId));
+    return;
+  }
 
   // One retry chain per delivery: reuse a waiting job instead of starting a second one beside it.
   const live = await liveJobs(DELIVERY_JOB, "deliveryId", deliveryId);

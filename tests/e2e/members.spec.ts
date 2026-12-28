@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { signUp, uniqueEmail } from "./helpers";
+import { confirmEmail, signUp, uniqueEmail } from "./helpers";
 
 test("an owner invites a colleague, who joins the workspace as a member", async ({ page, browser }) => {
   await signUp(page, { name: "Aino Virta", company: "Virta Dental" });
@@ -21,14 +21,17 @@ test("an owner invites a colleague, who joins the workspace as a member", async 
   await theirs.getByRole("button", { name: "Create account" }).click();
   await expect(theirs).toHaveURL(/\/app/);
 
-  await theirs.goto("/dev/mailbox");
-  const mail = theirs
-    .getByRole("listitem")
-    .filter({ hasText: "invited you to Virta Dental" })
-    .filter({ hasText: colleague })
-    .first();
-  await theirs.goto((await mail.getByTestId("mail-link").getAttribute("href"))!);
+  const openMail = async (subject: string) => {
+    await theirs.goto("/dev/mailbox");
+    const mail = theirs.getByRole("listitem").filter({ hasText: subject }).filter({ hasText: colleague }).first();
+    await theirs.goto((await mail.getByTestId("mail-link").getAttribute("href"))!);
+  };
+  // Signing up with the invited address is not enough: whoever joins must be able to read its mail.
+  await openMail("invited you to Virta Dental");
   await expect(theirs.getByRole("heading", { name: "Join Virta Dental" })).toBeVisible();
+  await expect(theirs.getByText("Confirm your email address first")).toBeVisible();
+  await confirmEmail(theirs, colleague);
+  await openMail("invited you to Virta Dental");
   await theirs.getByRole("button", { name: "Accept and open the workspace" }).click();
   await expect(theirs).toHaveURL(/\/app$/);
   await expect(theirs.getByRole("main").getByText("Virta Dental")).toBeVisible();

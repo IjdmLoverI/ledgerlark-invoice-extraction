@@ -4,7 +4,7 @@ import { imageSize } from "./text/image-size";
 import { inspectPdf, MAX_PAGE_SIDE_POINTS } from "./text/pdf";
 
 /** Pixels in an uploaded image. The header can claim any size; decoding it is what costs memory. */
-export const MAX_IMAGE_PIXELS = 50_000_000;
+export const MAX_IMAGE_PIXELS = 20_000_000;
 
 export const ACCEPTED_TYPES = {
   "application/pdf": "pdf",

@@ -7,7 +7,10 @@ import { redirect } from "next/navigation";
 import { auth } from "@/server/auth/auth";
 import { requirePermission, requireContext, switchOrganization } from "@/server/auth/session";
 import { clientAddress, throttleAuth, tooManyAttempts } from "@/server/auth/throttle";
+import { paidExtractionError } from "@/server/auth/verification";
+import { refillDemoWorkspace } from "@/server/demo/workspace";
 import { importSamples } from "@/server/documents/samples";
+import { env } from "@/server/env";
 
 export async function switchOrganizationAction(organizationId: string): Promise<void> {
   const ctx = await requireContext();
@@ -17,7 +20,11 @@ export async function switchOrganizationAction(organizationId: string): Promise<
 
 export async function importSamplesAction(): Promise<void> {
   const ctx = await requirePermission("documents.upload");
-  await importSamples(ctx.organization.id, ctx.user.id);
+  if (paidExtractionError(ctx.user)) redirect("/app");
+  if (env().demoMode) {
+    const wait = throttleAuth("demo-workspace", { address: clientAddress(await headers()) });
+    if (wait === 0) await refillDemoWorkspace(ctx.organization.id, ctx.user.id);
+  } else await importSamples(ctx.organization.id, ctx.user.id);
   revalidatePath("/app", "layout");
   redirect("/app/documents");
 }

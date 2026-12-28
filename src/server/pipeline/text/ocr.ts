@@ -6,9 +6,12 @@ import { imageSize } from "./image-size";
 
 type Worker = Tesseract.Worker;
 
-const globalForOcr = globalThis as unknown as {
-  __ledgerlarkOcr?: { worker: Promise<Worker>; queue: Promise<unknown> };
-};
+type OcrState = { worker: Promise<Worker> | null; queue: Promise<unknown> };
+
+const globalForOcr = globalThis as unknown as { __ledgerlarkOcr?: OcrState };
+
+/** One page takes seconds. Past this the worker is stuck, and every later scan would wait behind it. */
+const OCR_TIMEOUT_MS = 120_000;
 
 async function createOcrWorker(): Promise<Worker> {
   const { createWorker, OEM } = await import("tesseract.js");
@@ -18,15 +21,28 @@ async function createOcrWorker(): Promise<Worker> {
   return createWorker("eng", OEM.LSTM_ONLY, { langPath, cachePath: cacheDir, gzip: true });
 }
 
-function ocrState() {
-  globalForOcr.__ledgerlarkOcr ??= { worker: createOcrWorker(), queue: Promise.resolve() };
-  return globalForOcr.__ledgerlarkOcr;
+/** Runs a task on the shared worker. A worker that failed to start or got stuck is replaced for the next task. */
+async function runOnWorker<T>(state: OcrState, task: (worker: Worker) => Promise<T>, timeoutMs: number): Promise<T> {
+  const starting = (state.worker ??= createOcrWorker());
+  const worker = await starting.catch((error) => {
+    state.worker = null;
+    throw error;
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      state.worker = null;
+      void worker.terminate();
+      reject(new Error(`Reading the page took longer than ${timeoutMs / 1000} seconds.`));
+    }, timeoutMs);
+  });
+  return Promise.race([task(worker), timeout]).finally(() => clearTimeout(timer));
 }
 
 /** One Tesseract worker per process; recognitions run one after another. */
-function withWorker<T>(task: (worker: Worker) => Promise<T>): Promise<T> {
-  const state = ocrState();
-  const run = state.queue.then(async () => task(await state.worker));
+export function withWorker<T>(task: (worker: Worker) => Promise<T>, timeoutMs = OCR_TIMEOUT_MS): Promise<T> {
+  const state = (globalForOcr.__ledgerlarkOcr ??= { worker: null, queue: Promise.resolve() });
+  const run = state.queue.then(() => runOnWorker(state, task, timeoutMs));
   state.queue = run.catch(() => undefined);
   return run;
 }
@@ -34,7 +50,8 @@ function withWorker<T>(task: (worker: Worker) => Promise<T>): Promise<T> {
 export async function terminateOcr(): Promise<void> {
   const state = globalForOcr.__ledgerlarkOcr;
   globalForOcr.__ledgerlarkOcr = undefined;
-  if (state) await (await state.worker).terminate();
+  const worker = await state?.worker?.catch(() => null);
+  await worker?.terminate();
 }
 
 export type OcrPage = {

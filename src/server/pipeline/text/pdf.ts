@@ -1,5 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { PDFPageProxy } from "pdfjs-dist";
+import type { TextContent, TextItem } from "pdfjs-dist/types/src/display/api";
 import { buildLines, type DocumentLayout, type PageInfo, type Token } from "@/lib/layout";
 
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -21,6 +23,12 @@ async function pdfjs(): Promise<PdfJs> {
   return pdfjsPromise;
 }
 
+/** Pixels in one image inside a PDF; pdf.js leaves larger ones out instead of decoding them. */
+const MAX_EMBEDDED_IMAGE_PIXELS = 25_000_000;
+/** Text one PDF may carry: well past any invoice of 20 pages, and little enough to lay out in a moment. */
+export const MAX_TEXT_RUNS = 20_000;
+export const MAX_TEXT_CHARS = 500_000;
+
 async function open(bytes: Uint8Array) {
   const lib = await pdfjs();
   const root = pdfjsRoot();
@@ -29,6 +37,7 @@ async function open(bytes: Uint8Array) {
     // pdf.js reads these with fs and insists on a trailing "/", also on Windows.
     standardFontDataUrl: `${root.split(path.sep).join("/")}/standard_fonts/`,
     wasmUrl: `${root.split(path.sep).join("/")}/wasm/`,
+    maxImageSize: MAX_EMBEDDED_IMAGE_PIXELS,
     disableFontFace: true,
     useSystemFonts: false,
     verbosity: 0,
@@ -70,6 +79,29 @@ export function renderScale(width: number, height: number, targetWidth: number):
   );
 }
 
+export class TooMuchTextError extends Error {
+  /** The same file has the same text on every attempt. */
+  readonly permanent = true;
+  constructor() {
+    super("This PDF holds far more text than an invoice or receipt. Split it into single documents.");
+  }
+}
+
+/** The page's text runs, read as a stream so a page with millions of them is dropped early. */
+async function textItems(page: PDFPageProxy): Promise<TextItem[]> {
+  const items: TextItem[] = [];
+  const reader = (page.streamTextContent() as ReadableStream<TextContent>).getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return items;
+    for (const item of value.items) if ("str" in item) items.push(item);
+    if (items.length > 2 * MAX_TEXT_RUNS) {
+      await reader.cancel(new Error("Too much text"));
+      throw new TooMuchTextError();
+    }
+  }
+}
+
 /** Text layer with positions. Empty (or nearly) for scanned PDFs. */
 export async function extractPdfLayout(bytes: Uint8Array): Promise<DocumentLayout> {
   const lib = await pdfjs();
@@ -77,13 +109,15 @@ export async function extractPdfLayout(bytes: Uint8Array): Promise<DocumentLayou
   try {
     const pages: PageInfo[] = [];
     const tokens: (Token & { page: number })[] = [];
+    let chars = 0;
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
       const viewport = page.getViewport({ scale: 1 });
       pages.push({ index: n - 1, width: viewport.width, height: viewport.height });
-      const content = await page.getTextContent();
-      for (const item of content.items) {
-        if (!("str" in item) || !item.str.trim()) continue;
+      for (const item of await textItems(page)) {
+        if (!item.str.trim()) continue;
+        chars += item.str.length;
+        if (tokens.length >= MAX_TEXT_RUNS || chars > MAX_TEXT_CHARS) throw new TooMuchTextError();
         const [, , c, d, e, f] = lib.Util.transform(viewport.transform, item.transform) as number[];
         const fontHeight = Math.hypot(c!, d!);
         const top = f! - fontHeight * 0.8;

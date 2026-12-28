@@ -74,6 +74,7 @@ export async function runPipeline(
       extractor: { id: extractor.id, label: extractor.label, model: output.model },
       textSource: layout.source,
       durationMs: Math.round(performance.now() - started),
+      ...(output.usage ? { usage: output.usage } : {}),
     },
   };
 }

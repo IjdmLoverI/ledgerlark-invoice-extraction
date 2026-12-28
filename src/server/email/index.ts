@@ -21,6 +21,8 @@ async function sendWithResend(message: EmailMessage): Promise<void> {
 
 /** Demo mode keeps mail in the database so it can be read on /dev/mailbox. */
 async function sendToDevMailbox(message: EmailMessage): Promise<void> {
+  // The mailbox page is closed in a public demo, so do not keep addresses visitors typed in.
+  if (env().demoMode) return;
   await db()
     .insert(devEmails)
     .values({ id: newId("mail"), ...message });

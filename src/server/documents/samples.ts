@@ -11,8 +11,12 @@ export async function listSampleFiles(): Promise<string[]> {
 }
 
 /** Copies the bundled fictional samples into a workspace so the demo has data to review. */
-export async function importSamples(organizationId: string, userId: string, limit = 12) {
-  const files = (await listSampleFiles()).slice(0, limit);
+export async function importSamples(
+  organizationId: string,
+  userId: string | null,
+  { skip }: { skip?: ReadonlySet<string> } = {},
+) {
+  const files = (await listSampleFiles()).filter((name) => !skip?.has(name));
   let imported = 0;
   for (const name of files) {
     try {

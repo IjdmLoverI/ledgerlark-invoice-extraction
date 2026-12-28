@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resetRateLimits } from "@/server/api/rate-limit";
-import { clientAddress, throttleAuth } from "@/server/auth/throttle";
+import { clientAddress, network, throttleAuth } from "@/server/auth/throttle";
 import { resetEnv } from "@/server/env";
 
 let previous: string | undefined;
@@ -47,6 +47,23 @@ describe("auth server action throttling", () => {
     expect(results.filter((wait) => wait > 0)).toHaveLength(1);
   });
 
+  it("counts the addresses of one IPv6 network as one, and leaves IPv4 alone", () => {
+    const open = (address: string) => throttleAuth("demo-workspace", { address }, NOW);
+    const results = Array.from({ length: 11 }, (_, i) => open(`2001:db8:0:7::${i.toString(16)}`));
+    expect(results.filter((wait) => wait > 0)).toHaveLength(1);
+    expect(open("2001:db8:0:8::1")).toBe(0);
+    expect(open("203.0.113.1")).toBe(0);
+    expect(network("2001:0db8::1")).toBe(network("2001:db8:0:0:ffff::"));
+    expect(network("::ffff:203.0.113.1")).toBe("203.0.113.1");
+  });
+
+  it("limits new demo workspaces for everyone together, whatever their addresses", () => {
+    const results = Array.from({ length: 101 }, (_, i) =>
+      throttleAuth("demo-workspace", { address: `198.51.${i}.1` }, NOW),
+    );
+    expect(results.filter((wait) => wait > 0)).toHaveLength(1);
+  });
+
   it("is off when AUTH_RATE_LIMIT is off", () => {
     process.env.AUTH_RATE_LIMIT = "off";
     resetEnv();
@@ -59,5 +76,11 @@ describe("auth server action throttling", () => {
     expect(clientAddress(new Headers({ "x-forwarded-for": "10.0.0.1, 203.0.113.5" }))).toBe("203.0.113.5");
     expect(clientAddress(new Headers({ "x-real-ip": "203.0.113.6" }))).toBe("203.0.113.6");
     expect(clientAddress(new Headers())).toBe("unknown");
+  });
+
+  it("looks past the CDN when two proxies are trusted, and never past the header", () => {
+    const viaCdn = new Headers({ "x-forwarded-for": "203.0.113.5, 198.51.100.1" });
+    expect(clientAddress(viaCdn, 2)).toBe("203.0.113.5");
+    expect(clientAddress(new Headers({ "x-forwarded-for": "203.0.113.5" }), 2)).toBe("203.0.113.5");
   });
 });

@@ -4,11 +4,11 @@ import { AutoRefresh } from "@/components/app/auto-refresh";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
-import { WEBHOOK_ENDPOINT_LIMIT } from "@/lib/plans";
 import { can } from "@/server/auth/permissions";
 import { requireContext } from "@/server/auth/session";
 import { getUsage } from "@/server/billing/quota";
-import { listDeliveries, listEndpoints } from "@/server/webhooks/service";
+import { env } from "@/server/env";
+import { endpointLimit, listDeliveries, listEndpoints } from "@/server/webhooks/service";
 import { redeliverAction } from "../actions";
 import { CreateEndpointForm, EndpointActions } from "./endpoint-forms";
 
@@ -34,7 +34,7 @@ export default async function WebhooksPage() {
     listDeliveries(ctx.organization.id, { limit: 40 }),
     getUsage(ctx.organization.id),
   ]);
-  const limit = WEBHOOK_ENDPOINT_LIMIT[usage.plan];
+  const limit = endpointLimit(usage.plan);
   const pending = deliveries.some((d) => d.status === "pending");
 
   return (
@@ -75,7 +75,14 @@ export default async function WebhooksPage() {
         {manage ? (
           <div className="border-t border-line p-5">
             <h3 className="mb-4 text-sm font-semibold">Add an endpoint</h3>
-            <CreateEndpointForm suggestedUrl="http://localhost:3213/webhooks" atLimit={endpoints.length >= limit} />
+            <CreateEndpointForm
+              hint={
+                env().webhookAllowPrivateUrls
+                  ? "Local demo receiver: http://localhost:3213/webhooks"
+                  : "A public https address."
+              }
+              atLimit={endpoints.length >= limit}
+            />
           </div>
         ) : null}
       </Card>
@@ -97,8 +104,8 @@ export default async function WebhooksPage() {
                     <code className="font-mono text-xs text-ink">{d.eventType}</code>
                     <span className="min-w-0 flex-1 truncate text-xs text-muted">{d.url}</span>
                     <span className="text-xs text-muted tabular">
-                      {d.lastStatusCode ? `HTTP ${d.lastStatusCode}` : d.lastError ? "No response" : "—"} · {d.attempts}{" "}
-                      attempt{d.attempts === 1 ? "" : "s"}
+                      {d.lastStatusCode ? `HTTP ${d.lastStatusCode}` : d.attempts && d.lastError ? "No response" : "—"}{" "}
+                      · {d.attempts} attempt{d.attempts === 1 ? "" : "s"}
                     </span>
                     <time className="text-xs text-muted tabular" dateTime={d.createdAt.toISOString()}>
                       {fmt.format(d.createdAt)}
@@ -114,17 +121,20 @@ export default async function WebhooksPage() {
                           <span className="text-muted">{fmt.format(a.createdAt)}</span>
                         </li>
                       ))}
+                      {d.lastError?.startsWith("Not sent") ? <li>{d.lastError}</li> : null}
                       {d.status === "pending" && d.nextAttemptAt ? (
                         <li className="text-muted">Next attempt around {fmt.format(d.nextAttemptAt)}</li>
                       ) : null}
                     </ol>
-                    <pre
-                      tabIndex={0}
-                      className="max-h-64 overflow-auto rounded-md border border-line bg-surface p-3 font-mono text-[11px] leading-relaxed"
-                    >
-                      {JSON.stringify(JSON.parse(d.payload), null, 2)}
-                    </pre>
-                    {manage ? (
+                    {d.payload ? (
+                      <pre
+                        tabIndex={0}
+                        className="max-h-64 overflow-auto rounded-md border border-line bg-surface p-3 font-mono text-[11px] leading-relaxed"
+                      >
+                        {JSON.stringify(JSON.parse(d.payload), null, 2)}
+                      </pre>
+                    ) : null}
+                    {manage && d.payload ? (
                       <form action={redeliverAction.bind(null, d.id)}>
                         <SubmitButton variant="secondary" size="sm" pendingLabel="Queuing…">
                           Redeliver

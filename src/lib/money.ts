@@ -70,15 +70,10 @@ export function currencyFromSymbol(symbol: string): string | null {
 
 export function formatMoney(value: number | null | undefined, currency: string | null | undefined): string {
   if (value == null) return "—";
-  try {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : "USD",
-      currencyDisplay: currency ? "symbol" : "code",
-    }).format(value);
-  } catch {
-    return value.toFixed(2);
+  if (!currency || !/^[A-Z]{3}$/.test(currency)) {
+    return new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
   }
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value);
 }
 
 /** ISO 4217 codes accepted by the validator (the common ones; extend as needed). */

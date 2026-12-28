@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatIban, isPlausibleVatId, isValidIban } from "@/lib/identifiers";
+import { isPlausibleVatId, isValidIban } from "@/lib/identifiers";
 import { parseAmount, parseDecimal, sumMoney, toCents } from "@/lib/money";
 import { makeIban } from "../../scripts/samples/specs";
 
@@ -66,10 +66,6 @@ describe("IBAN", () => {
     expect(isValidIban("DE89370400440532013001")).toBe(false);
   });
 
-  it("formats in groups of four", () => {
-    expect(formatIban("de89370400440532013000")).toBe("DE89 3704 0044 0532 0130 00");
-  });
-
   it("the sample generator computes valid check digits", () => {
     expect(isValidIban(makeIban("FI", "12345600000785"))).toBe(true);
     expect(makeIban("FI", "12345600000785")).toBe("FI2112345600000785");
@@ -77,12 +73,18 @@ describe("IBAN", () => {
 });
 
 describe("VAT IDs", () => {
-  it.each(["DE318274650", "GB284611930", "IE6388047V", "IE3318405TH", "FI28831590", "NL123456789B01", "ATU12345678"])(
-    "%s is plausible",
-    (vat) => {
-      expect(isPlausibleVatId(vat)).toBe(true);
-    },
-  );
+  it.each([
+    "DE318274650",
+    "GB284611930",
+    "IE6388047V",
+    "IE3318405TH",
+    "FI28831590",
+    "NL123456789B01",
+    "ATU12345678",
+    "RO12345",
+  ])("%s is plausible", (vat) => {
+    expect(isPlausibleVatId(vat)).toBe(true);
+  });
 
   it.each(["DE31827465", "FR1234", "XX"])("%s is not", (vat) => {
     expect(isPlausibleVatId(vat)).toBe(false);

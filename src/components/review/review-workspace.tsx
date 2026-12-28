@@ -1,11 +1,11 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Keyboard, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, Keyboard, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { approveAction, reopenAction, saveReviewAction } from "@/app/app/documents/[id]/actions";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/field";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/cn";
@@ -391,7 +391,7 @@ export function ReviewWorkspace({ documentId, status, data, extraction, pages, n
               )}
             </span>
           </div>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted">
@@ -506,6 +506,15 @@ export function ReviewWorkspace({ documentId, status, data, extraction, pages, n
                   : "No changes yet"}
             </p>
           )}
+          {approved ? (
+            <a
+              href={`/api/documents/export?format=xlsx&ids=${documentId}`}
+              download
+              className={buttonClass({ variant: "secondary" })}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" /> Download Excel
+            </a>
+          ) : null}
           {readOnly ? (
             <p className="text-sm text-muted">You can view this document but not edit it.</p>
           ) : (

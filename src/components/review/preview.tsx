@@ -30,10 +30,20 @@ export function Preview({
   onSelect: (id: string) => void;
 }) {
   const [zoom, setZoom] = useState(1);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLDivElement>(null);
 
+  // Scrolls the preview only. scrollIntoView would also scroll the window, which on a phone, where the
+  // form is below the preview, pulls the field being edited off the screen.
   useEffect(() => {
-    activeRef.current?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+    const box = activeRef.current?.getBoundingClientRect();
+    const view = scrollRef.current?.getBoundingClientRect();
+    if (!box || !view) return;
+    scrollRef.current?.scrollBy({
+      left: box.left + box.width / 2 - (view.left + view.width / 2),
+      top: box.top + box.height / 2 - (view.top + view.height / 2),
+      behavior: "smooth",
+    });
   }, [activeId]);
 
   return (
@@ -63,6 +73,7 @@ export function Preview({
         </div>
       </div>
       <div
+        ref={scrollRef}
         className="flex-1 overflow-auto bg-sunken p-4"
         data-testid="preview-scroll"
         tabIndex={0}

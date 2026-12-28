@@ -1,9 +1,16 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { inspectUpload, UploadError } from "@/server/pipeline/intake";
-import { MAX_CANVAS_SIDE, MAX_RENDER_PIXELS, renderScale } from "@/server/pipeline/text/pdf";
+import { imageSize } from "@/server/pipeline/text/image-size";
+import {
+  extractPdfLayout,
+  MAX_CANVAS_SIDE,
+  MAX_RENDER_PIXELS,
+  MAX_TEXT_RUNS,
+  renderScale,
+} from "@/server/pipeline/text/pdf";
 
 /** A PNG signature and IHDR chunk claiming the given size; no pixel data is needed to trip intake. */
 function pngHeader(width: number, height: number): Uint8Array {
@@ -32,6 +39,34 @@ describe("upload intake limits", () => {
     expect(error.message).toMatch(/megapixels/);
   });
 
+  it("reads the size a decoder would see, past fill bytes and decoy headers", () => {
+    const frame = (height: number, width: number) => [
+      0xff,
+      0xc0,
+      0,
+      11,
+      8,
+      height >> 8,
+      height & 255,
+      width >> 8,
+      width & 255,
+      1,
+      1,
+      0x11,
+      0,
+    ];
+    // After the fill byte a comment holds a small decoy frame; a parser that reads the fill as a marker lands on it.
+    const comment = new Uint8Array(2 + 0xffff);
+    comment.set([0xff, 0xfe, 0xff, 0xff]);
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, ...comment, ...frame(9000, 9000), ...Array(16).fill(0)]);
+    jpeg.set(frame(100, 100), 4 + 0xfeff);
+    expect(imageSize(jpeg)).toEqual({ width: 9000, height: 9000 });
+    expect(imageSize(Uint8Array.from([0xff, 0xd8, 0xff, 0x00, ...frame(30, 40), ...Array(16).fill(0)]))).toEqual({
+      width: 40,
+      height: 30,
+    });
+  });
+
   it("refuses images that claim zero size", async () => {
     expect((await rejection(inspectUpload("empty.png", pngHeader(0, 1200)))).code).toBe("unreadable");
   });
@@ -45,6 +80,19 @@ describe("upload intake limits", () => {
     pdf.addPage([100, 1_000_000]);
     const error = await rejection(inspectUpload("tall.pdf", await pdf.save()));
     expect(error.code).toBe("too_large");
+  });
+
+  it("gives up early on a PDF with far more text than a document has", async () => {
+    const pdf = await PDFDocument.create();
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    const page = pdf.addPage([600, 800]);
+    page.setFont(font);
+    page.setFontSize(1);
+    const name = page.node.newFontDictionary("F1", font.ref);
+    const runs = Array.from({ length: MAX_TEXT_RUNS + 10 }, (_, i) => `1 0 0 1 ${i % 500} ${i % 790} Tm (a) Tj`);
+    const stream = pdf.context.flateStream(`BT ${name} 1 Tf ${runs.join("\n")} ET`);
+    page.node.addContentStream(pdf.context.register(stream));
+    await expect(extractPdfLayout(await pdf.save())).rejects.toMatchObject({ permanent: true });
   });
 
   it("still accepts the bundled sample invoices", async () => {

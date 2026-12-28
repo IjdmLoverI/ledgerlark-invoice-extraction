@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { env } from "@/server/env";
 
@@ -21,6 +21,12 @@ export async function putObject(key: string, data: Uint8Array): Promise<void> {
 
 export async function getObject(key: string): Promise<Buffer> {
   return readFile(resolveKey(key));
+}
+
+export async function copyObject(from: string, to: string): Promise<void> {
+  const target = resolveKey(to);
+  await mkdir(path.dirname(target), { recursive: true });
+  await copyFile(resolveKey(from), target);
 }
 
 export async function hasObject(key: string): Promise<boolean> {

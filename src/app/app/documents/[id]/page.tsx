@@ -1,9 +1,10 @@
 import { and, asc, eq, ne } from "drizzle-orm";
-import { ArrowLeft, FileDown, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, FileDown, RotateCcw, Sheet, Trash2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/app/auto-refresh";
+import { ConfirmButton } from "@/components/app/confirm-button";
 import { StatusBadge } from "@/components/app/status-badge";
 import { ReviewWorkspace } from "@/components/review/review-workspace";
 import { SubmitButton } from "@/components/submit-button";
@@ -33,6 +34,8 @@ async function nextToReview(organizationId: string, currentId: string): Promise<
   return row?.id ?? null;
 }
 
+const excelHref = (id: string) => `/api/documents/export?format=xlsx&ids=${encodeURIComponent(id)}`;
+
 export default async function ReviewPage({ params, searchParams }: PageProps<"/app/documents/[id]">) {
   const ctx = await requireContext();
   const { id } = await params;
@@ -53,7 +56,16 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/a
       </Link>
       <h1 className="min-w-0 truncate text-xl font-semibold">{doc.data?.vendorName ?? doc.filename}</h1>
       <StatusBadge status={doc.status} />
-      <div className="ml-auto flex items-center gap-1">
+      <div className="ml-auto flex flex-wrap items-center gap-1">
+        {doc.data ? (
+          <a
+            href={excelHref(doc.id)}
+            download
+            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted hover:bg-sunken hover:text-ink"
+          >
+            <Sheet className="h-4 w-4" aria-hidden="true" /> Excel
+          </a>
+        ) : null}
         <a
           href={`/api/documents/${doc.id}/file`}
           target="_blank"
@@ -63,19 +75,23 @@ export default async function ReviewPage({ params, searchParams }: PageProps<"/a
           <FileDown className="h-4 w-4" aria-hidden="true" /> Original
         </a>
         {can(ctx.role, "documents.delete") ? (
-          <form action={deleteAction.bind(null, doc.id)}>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted hover:bg-bad-soft hover:text-bad"
-            >
-              <Trash2 className="h-4 w-4" aria-hidden="true" /> Delete
-            </button>
-          </form>
+          <ConfirmButton
+            action={deleteAction.bind(null, doc.id)}
+            question="Delete this document?"
+            confirmLabel="Yes, delete"
+            pendingLabel="Deleting…"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" /> Delete
+          </ConfirmButton>
         ) : null}
       </div>
       {typeof approved === "string" ? (
         <p role="status" className="w-full rounded-md bg-ok-soft px-3 py-2 text-sm text-ok">
-          Approved the previous document. Here is the next one waiting for review.
+          Approved the previous document.{" "}
+          <a href={excelHref(approved)} download className="font-medium underline">
+            Download it as Excel
+          </a>
+          . Here is the next one waiting for review.
         </p>
       ) : null}
     </div>

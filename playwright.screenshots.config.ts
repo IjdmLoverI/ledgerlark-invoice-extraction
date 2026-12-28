@@ -1,11 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
-import { serverEnv, startCommand, webhookReceiver } from "./playwright.config";
+import { demoServer, serverEnv, startCommand, webhookReceiver } from "./playwright.config";
 
 const DATA_DIR = "./.data/screenshots";
-/** Empties the screenshot data directory, so the run's fixed demo account can be created every time. */
+/** Empties the screenshot data directory, so the run's fixed account can be created every time. */
 const reset = `node -e "process.getBuiltinModule('node:fs').rmSync('${DATA_DIR}', { recursive: true, force: true })"`;
 
-/** `npm run screenshots` regenerates docs/screenshots/*.png from a fresh demo workspace. */
+/** `npm run screenshots` regenerates docs/screenshots/*.png from the demo and a fresh local account. */
 export default defineConfig({
   testDir: "./tests/screenshots",
   workers: 1,
@@ -28,6 +28,7 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 300_000,
     },
+    demoServer,
     webhookReceiver,
   ],
 });

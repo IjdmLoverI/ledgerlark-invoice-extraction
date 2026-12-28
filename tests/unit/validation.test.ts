@@ -34,6 +34,17 @@ describe("validateInvoice", () => {
     expect(report).toEqual({ valid: true, issues: [] });
   });
 
+  it("accepts a receipt whose lines are printed with tax included, but not such an invoice", () => {
+    const gross = {
+      subtotal: 10,
+      tax: 2,
+      total: 12,
+      lineItems: [{ description: "Lunch", quantity: 1, unitPrice: 12, amount: 12 }],
+    };
+    expect(codes(invoice({ ...gross, documentType: "receipt" }))).toEqual([]);
+    expect(codes(invoice(gross))).toEqual(["line_items_sum"]);
+  });
+
   it("flags line items that do not add up to the subtotal", () => {
     const data = invoice({ lineItems: [{ description: "Only one", quantity: 1, unitPrice: 100, amount: 100 }] });
     const report = validateInvoice(data, NOW);

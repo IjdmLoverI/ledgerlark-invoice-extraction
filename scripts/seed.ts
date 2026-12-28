@@ -4,15 +4,14 @@
  * Credentials come from SEED_EMAIL / SEED_PASSWORD (see .env.example). Safe to re-run:
  * an existing demo user is left as it is.
  */
-import { hashPassword } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
-import { createPersonalWorkspace } from "../src/server/auth/workspace";
+import { createPasswordUser } from "../src/server/auth/password-user";
 import { closeDb, db } from "../src/server/db";
-import { account, documents, organization, user } from "../src/server/db/schema";
+import { documents, user } from "../src/server/db/schema";
 import { approveDocument } from "../src/server/documents/service";
 import { importSamples } from "../src/server/documents/samples";
+import { env } from "../src/server/env";
 import { drainQueue } from "../src/server/queue/queue";
-import { randomBase62 } from "../src/server/security/ids";
 import { terminateOcr } from "../src/server/pipeline/text/ocr";
 import { registerJobs } from "../src/server/worker";
 
@@ -20,30 +19,23 @@ const email = process.env.SEED_EMAIL ?? "demo@ledgerlark.test";
 const password = process.env.SEED_PASSWORD ?? "demo-password-2026";
 
 async function main() {
+  const local = ["localhost", "127.0.0.1"].includes(new URL(env().appUrl).hostname);
+  if (!process.env.SEED_PASSWORD && (env().isProd || !local)) {
+    throw new Error("The default password is published in this repository. Set SEED_PASSWORD to seed this server.");
+  }
+
   const [existing] = await db().select().from(user).where(eq(user.email, email));
   if (existing) {
     console.log(`${email} already exists; nothing to do.`);
     return;
   }
 
-  const now = new Date();
-  const userId = randomBase62(32);
-  await db()
-    .insert(user)
-    .values({ id: userId, name: "Dana Ortiz", email, emailVerified: true, createdAt: now, updatedAt: now });
-  await db()
-    .insert(account)
-    .values({
-      id: randomBase62(32),
-      accountId: userId,
-      providerId: "credential",
-      userId,
-      password: await hashPassword(password),
-      createdAt: now,
-      updatedAt: now,
-    });
-  const orgId = await createPersonalWorkspace(userId, "Dana");
-  await db().update(organization).set({ name: "Harbor & Vale Architects" }).where(eq(organization.id, orgId));
+  const { userId, organizationId: orgId } = await createPasswordUser({
+    name: "Dana Ortiz",
+    email,
+    password,
+    workspace: "Harbor & Vale Architects",
+  });
 
   registerJobs();
   const { imported } = await importSamples(orgId, userId);

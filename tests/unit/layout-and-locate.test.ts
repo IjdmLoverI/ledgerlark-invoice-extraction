@@ -38,6 +38,13 @@ describe("buildLines", () => {
     ]);
   });
 
+  it("lays out tens of thousands of tokens without holding up the server", () => {
+    const tokens = Array.from({ length: 20_000 }, (_, i) => t(`a${i}`, 0.1 + (i % 7) * 0.1, i / 20_000, 0.00001));
+    const started = performance.now();
+    expect(buildLines(tokens, pages).length).toBeGreaterThan(10_000);
+    expect(performance.now() - started).toBeLessThan(1_500);
+  });
+
   it("averages token confidence for the line and keeps the minimum per segment", () => {
     const [line] = buildLines(
       [
@@ -80,5 +87,15 @@ describe("locateValue", () => {
     expect(locateValue(layout, [], 1354.93)?.bbox.y).toBeCloseTo(0.6);
     expect(locateValue(layout, [99], "KL-48213")?.page).toBe(0);
     expect(locateValue(layout, [], "nowhere")).toBeNull();
+  });
+
+  it("can leave the page alone, where a short value would match part of a word", () => {
+    const europa: DocumentLayout = {
+      source: "pdf-text",
+      pages,
+      lines: buildLines([t("Europa BV", 0.05, 0.05)], pages),
+    };
+    expect(locateValue(europa, [], "EUR", { searchPage: false })).toBeNull();
+    expect(locateValue(layout, [1], "EUR", { searchPage: false })?.bbox.x).toBeCloseTo(0.8);
   });
 });
