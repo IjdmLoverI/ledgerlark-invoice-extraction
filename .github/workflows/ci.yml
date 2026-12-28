@@ -67,41 +67,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Measure idle
-        run: |
-          id=$(docker compose ps -q app)
-          docker stats --no-stream --format 'MEASURE idle mem={{.MemUsage}} cpu={{.CPUPerc}}' "$id"
-          echo "MEASURE idle peak=$(docker exec "$id" cat /sys/fs/cgroup/memory.peak) file=$(docker exec "$id" grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat | tr '\n' ' ')"
-          docker ps -s --filter "id=$id" --format 'MEASURE idle size={{.Size}}'
-          echo "MEASURE idle data=$(docker exec "$id" du -sm /app/.data | cut -f1)MB"
-          docker exec "$id" sh -c 'du -sk /app/.data/uploads/*' | sed 's/^/MEASURE idle upload-kb /'
       - run: npx playwright test --project demo
         env:
           E2E_DEMO_URL: http://localhost:3320
-      - name: Measure after-tests
-        run: |
-          id=$(docker compose ps -q app)
-          docker stats --no-stream --format 'MEASURE after-tests mem={{.MemUsage}} cpu={{.CPUPerc}}' "$id"
-          echo "MEASURE after-tests peak=$(docker exec "$id" cat /sys/fs/cgroup/memory.peak) file=$(docker exec "$id" grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat | tr '\n' ' ')"
-          docker ps -s --filter "id=$id" --format 'MEASURE after-tests size={{.Size}}'
-          echo "MEASURE after-tests data=$(docker exec "$id" du -sm /app/.data | cut -f1)MB"
-          docker exec "$id" sh -c 'du -sk /app/.data/uploads/*' | sed 's/^/MEASURE after-tests upload-kb /'
-      - run: docker update --cpus 1 "$(docker compose ps -q app)"
-      - run: npx playwright test --project demo
-        env:
-          E2E_DEMO_URL: http://localhost:3320
-      - name: Measure one-cpu
-        run: |
-          id=$(docker compose ps -q app)
-          docker stats --no-stream --format 'MEASURE one-cpu mem={{.MemUsage}} cpu={{.CPUPerc}}' "$id"
-          echo "MEASURE one-cpu peak=$(docker exec "$id" cat /sys/fs/cgroup/memory.peak) file=$(docker exec "$id" grep -E '^(anon|file) ' /sys/fs/cgroup/memory.stat | tr '\n' ' ')"
-          docker ps -s --filter "id=$id" --format 'MEASURE one-cpu size={{.Size}}'
-          echo "MEASURE one-cpu data=$(docker exec "$id" du -sm /app/.data | cut -f1)MB"
-          docker exec "$id" sh -c 'du -sk /app/.data/uploads/*' | sed 's/^/MEASURE one-cpu upload-kb /'
-      - name: Measure image
-        run: |
-          docker image inspect ledgerlark-invoice-extraction-app --format 'MEASURE image bytes={{.Size}}'
-          docker images --format 'MEASURE image {{.Repository}} {{.Size}}'
-          docker info --format 'MEASURE runner cpus={{.NCPU}} mem={{.MemTotal}} driver={{.Driver}}'
       - if: failure()
         run: docker compose logs

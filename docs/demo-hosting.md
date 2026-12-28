@@ -15,14 +15,16 @@ docker run -d --init --memory 1g -p 3203:3203 \
 
 Put a reverse proxy with HTTPS in front. Health check: `GET /healthz` answers `200 {"status":"ok"}`, or `503` when the database cannot be read.
 
-| Need   | Value                                                 |
-| ------ | ----------------------------------------------------- |
-| Memory | MEMORY_PLACEHOLDER                                    |
-| CPU    | One core is enough; OCR of a scan takes a few seconds |
-| Disk   | DISK_PLACEHOLDER                                      |
-| Ports  | 3203                                                  |
+| Need   | Value                                                                                                                                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Memory | 63 MiB idle, 350 MiB after the demo tests (OCR and PDF uploads included), 482 MiB at the peak. Tested with the 1 GB limit above, not with less        |
+| CPU    | One core is enough for one visitor at a time: the demo tests pass with the container limited to one. OCR of a scan takes a few seconds                |
+| Disk   | 435 MB for the unpacked image, 7.7 MB for each visitor's copy of the samples (about 2.3 GB at the limit of 300 workspaces), plus what visitors upload |
+| Ports  | 3203                                                                                                                                                  |
 
-Leave the disk ephemeral. The image already contains the samples in processed form, and a restart returns the demo to that state.
+Measured in CI on a GitHub Ubuntu runner in December 2026, with the container from `docker-compose.yml`. The figure for 300 workspaces is calculated from one copy, not tested.
+
+Leave the disk ephemeral. The image already contains the samples in processed form, so every new container starts clean. Restarting the same container keeps its workspaces until they expire.
 
 ## Environment
 
