@@ -135,6 +135,8 @@ export const webhookDeliveries = sqliteTable(
     eventId: text("event_id").notNull(),
     eventType: text("event_type").notNull(),
     payload: text("payload").notNull(),
+    /** The document whose data the payload holds: deleting it deletes that copy too. */
+    documentId: text("document_id").references(() => documents.id, { onDelete: "cascade" }),
     status: text("status", { enum: DELIVERY_STATUSES }).notNull().default("pending"),
     attempts: integer("attempts").notNull().default(0),
     nextAttemptAt: timestamp("next_attempt_at"),
@@ -147,6 +149,7 @@ export const webhookDeliveries = sqliteTable(
   (t) => [
     index("webhook_deliveries_org_created_idx").on(t.organizationId, t.createdAt),
     index("webhook_deliveries_endpoint_idx").on(t.endpointId),
+    index("webhook_deliveries_document_idx").on(t.documentId),
   ],
 );
 

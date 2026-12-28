@@ -11,6 +11,7 @@ import {
   FEATURED_SAMPLE,
   prepareDemoTemplate,
   purgeDemoVisitors,
+  refillDemoWorkspace,
 } from "@/server/demo/workspace";
 import { sendEmail } from "@/server/email";
 import { env } from "@/server/env";
@@ -55,9 +56,8 @@ describe("demo configuration", () => {
   });
 
   it("closes Better Auth's own routes and keeps no email", async () => {
-    const request = () => new Request("http://localhost:3203/api/auth/sign-up/email", { method: "POST", body: "{}" });
-    expect((await authPost(request())).status).toBe(404);
-    expect((await authGet(new Request("http://localhost:3203/api/auth/get-session"))).status).toBe(404);
+    expect((await authPost()).status).toBe(404);
+    expect((await authGet(new Request("http://localhost:3203/api/auth/verify-email?token=x"))).status).toBe(404);
     await sendEmail({ to: "someone@example.test", subject: "Hi", html: "Hi", text: "Hi" });
     expect(await db().select().from(devEmails)).toHaveLength(0);
   });
@@ -110,6 +110,14 @@ describe("demo workspaces", () => {
       expect(left.map((l) => l.length).sort()).toEqual([0, 12]);
     });
 
+    it("refills an empty workspace once, however many requests arrive together", async () => {
+      const { userId, organizationId } = await createUserWithWorkspace();
+      await Promise.all(Array.from({ length: 20 }, () => refillDemoWorkspace(organizationId, userId)));
+      expect(await documentsOf(organizationId)).toHaveLength(12);
+      await refillDemoWorkspace(organizationId, userId);
+      expect(await documentsOf(organizationId)).toHaveLength(12);
+    });
+
     it("deletes expired visitors with their files, and nobody else", async () => {
       const real = await createUserWithWorkspace("Real Customer");
       const visitor = await createDemoVisitor();
@@ -139,11 +147,26 @@ describe("demo workspaces", () => {
     for (let i = 0; i < 21; i++) await sendTestEvent(organizationId, endpoint.id);
     const log = await listDeliveries(organizationId);
     expect(log.filter((d) => d.status === "pending")).toHaveLength(20);
-    expect(log.find((d) => d.status === "failed")?.lastError).toMatch(/hourly webhook limit/);
+    const refused = log.find((d) => d.status === "failed")!;
+    expect(refused).toMatchObject({ payload: "", lastError: expect.stringMatching(/hourly webhook limit/) });
+    await redeliver(organizationId, refused.id);
+    expect((await listDeliveries(organizationId)).find((d) => d.id === refused.id)?.status).toBe("failed");
 
     const sent = log.find((d) => d.status === "pending")!;
     await redeliver(organizationId, sent.id);
     const after = await listDeliveries(organizationId);
     expect(after.find((d) => d.id === sent.id)?.lastError).toMatch(/hourly webhook limit/);
+  });
+
+  it("allows five webhook endpoints, also on the simulated Business plan", async () => {
+    const { organizationId } = await createUserWithWorkspace();
+    const add = (n: number) =>
+      createEndpoint(organizationId, {
+        url: `http://127.0.0.1:9/${n}`,
+        events: ["document.approved"],
+        plan: "business",
+      });
+    for (let n = 0; n < 5; n++) await add(n);
+    await expect(add(5)).rejects.toThrow("This demo allows 5 webhook endpoints.");
   });
 });

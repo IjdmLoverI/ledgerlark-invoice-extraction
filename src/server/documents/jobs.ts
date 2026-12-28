@@ -1,26 +1,35 @@
 import { eq } from "drizzle-orm";
-import { extractionToData } from "@/lib/invoice";
+import { extractionToData, type TokenUsage } from "@/lib/invoice";
 import { validateInvoice } from "@/lib/validation";
 import { toApiDocument } from "@/server/api/serialize";
 import { releasePages, releaseReservation } from "@/server/billing/quota";
 import { db } from "@/server/db";
 import { documentLayouts, documents } from "@/server/db/schema";
 import type { AcceptedMime } from "@/server/pipeline/intake";
+import { describeUsage } from "@/server/pipeline/extract/usage";
 import { runPipeline } from "@/server/pipeline/process";
 import { defineJob, PermanentJobError } from "@/server/queue/queue";
-import { getObject, pageImageKey, putObject } from "@/server/storage";
+import { documentPrefix, getObject, pageImageKey, putObject, removePrefix } from "@/server/storage";
 import { emitEvent } from "@/server/webhooks/service";
-import { PROCESS_JOB, type ProcessJobPayload } from "./service";
+import { type DocumentRow, PROCESS_JOB, type ProcessJobPayload } from "./service";
 
 async function loadDocument(documentId: string) {
   const [doc] = await db().select().from(documents).where(eq(documents.id, documentId));
   return doc ?? null;
 }
 
+/** Deleting a document while it is read leaves the pages written after that behind; this removes them. */
+async function removeIfDeleted(doc: DocumentRow): Promise<boolean> {
+  if (await loadDocument(doc.id)) return false;
+  await removePrefix(documentPrefix(doc.organizationId, doc.id));
+  return true;
+}
+
 export async function processDocument(documentId: string, attempt = 1, maxAttempts = 1): Promise<void> {
   const doc = await loadDocument(documentId);
   if (!doc) throw new PermanentJobError(`Document ${documentId} no longer exists`);
 
+  let processed: DocumentRow | undefined;
   await db().update(documents).set({ status: "processing", updatedAt: new Date() }).where(eq(documents.id, doc.id));
   try {
     const bytes = await getObject(doc.storageKey);
@@ -38,13 +47,17 @@ export async function processDocument(documentId: string, attempt = 1, maxAttemp
       if (info) info.preview = { key, contentType: preview.contentType };
     }
 
+    const { extractor, durationMs, usage } = result.extraction;
+    if (usage) {
+      console.info(`[extract] ${doc.id}: ${extractor.model}, ${durationMs} ms, ${describeUsage(usage)}`);
+    }
     const data = extractionToData(result.extraction);
     const now = new Date();
     await db()
       .insert(documentLayouts)
       .values({ documentId: doc.id, layout: result.layout })
       .onConflictDoUpdate({ target: documentLayouts.documentId, set: { layout: result.layout, createdAt: now } });
-    const [updated] = await db()
+    [processed] = await db()
       .update(documents)
       .set({
         status: "needs_review",
@@ -57,8 +70,10 @@ export async function processDocument(documentId: string, attempt = 1, maxAttemp
       })
       .where(eq(documents.id, doc.id))
       .returning();
-    await emitEvent(doc.organizationId, "document.processed", { document: toApiDocument(updated!) });
   } catch (error) {
+    if (await removeIfDeleted(doc)) return;
+    const usage = (error as { usage?: TokenUsage }).usage;
+    if (usage) console.info(`[extract] ${doc.id}: no result, ${describeUsage(usage)}`);
     const message = error instanceof Error ? error.message : String(error);
     const willRetry = attempt < maxAttempts && !(error as { permanent?: boolean }).permanent;
     await db()
@@ -71,6 +86,14 @@ export async function processDocument(documentId: string, attempt = 1, maxAttemp
       .where(eq(documents.id, doc.id));
     throw error;
   }
+  if (!processed) {
+    await removeIfDeleted(doc);
+    return;
+  }
+  // The result is saved. A failure to announce it must not run, and pay for, the extraction again.
+  await emitEvent(doc.organizationId, "document.processed", { document: toApiDocument(processed) }).catch((error) =>
+    console.error(`[webhooks] could not queue document.processed for ${doc.id}`, error),
+  );
 }
 
 async function markFailed({ documentId, usageId }: ProcessJobPayload, error: Error) {

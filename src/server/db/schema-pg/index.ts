@@ -233,6 +233,7 @@ export const webhookDeliveries = pgTable(
     eventId: text("event_id").notNull(),
     eventType: text("event_type").notNull(),
     payload: text("payload").notNull(),
+    documentId: text("document_id").references(() => documents.id, { onDelete: "cascade" }),
     status: text("status", { enum: ["pending", "succeeded", "failed"] })
       .notNull()
       .default("pending"),
@@ -247,6 +248,7 @@ export const webhookDeliveries = pgTable(
   (t) => [
     index("webhook_deliveries_org_created_idx").on(t.organizationId, t.createdAt),
     index("webhook_deliveries_endpoint_idx").on(t.endpointId),
+    index("webhook_deliveries_document_idx").on(t.documentId),
   ],
 );
 

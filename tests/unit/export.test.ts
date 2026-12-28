@@ -85,6 +85,7 @@ describe("XLSX and JSON", () => {
     const issued = sheet.getRow(2).getCell(headings.indexOf("Issue date"));
     expect(issued.value).toEqual(new Date("2026-10-14T00:00:00Z"));
     expect(issued.numFmt).toBe("yyyy-mm-dd");
+    expect(workbook.getWorksheet("Line items")!.getColumn("G").numFmt).toBe("#,##0.00##");
   });
 
   it("exports JSON with snake_case data", async () => {

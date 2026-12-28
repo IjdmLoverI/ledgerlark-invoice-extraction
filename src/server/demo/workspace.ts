@@ -12,6 +12,7 @@ import {
   user,
 } from "@/server/db/schema";
 import { importSamples, listSampleFiles } from "@/server/documents/samples";
+import { documentStats } from "@/server/documents/service";
 import { env } from "@/server/env";
 import { newId, randomBase62 } from "@/server/security/ids";
 import { copyObject, documentPrefix, removePrefix } from "@/server/storage";
@@ -111,6 +112,20 @@ export async function copyDemoSamples(organizationId: string, userId: string, no
   await db()
     .insert(usageRecords)
     .values(copies.map((c) => c.usage));
+}
+
+const refilling = new Set<string>();
+
+/** Gives an empty demo workspace the samples again. Each copy takes disk space, so parallel requests get one. */
+export async function refillDemoWorkspace(organizationId: string, userId: string): Promise<void> {
+  if (refilling.has(organizationId)) return;
+  refilling.add(organizationId);
+  try {
+    const { total } = await documentStats(organizationId);
+    if (total === 0) await copyDemoSamples(organizationId, userId);
+  } finally {
+    refilling.delete(organizationId);
+  }
 }
 
 /** A new account with its own copy of the sample workspace. Returns what is needed to sign it in. */

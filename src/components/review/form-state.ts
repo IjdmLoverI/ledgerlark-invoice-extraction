@@ -1,4 +1,4 @@
-import type { DocumentType, ExtractedLineItem, FieldKey, FieldSource, InvoiceData } from "@/lib/invoice";
+import type { DocumentType, ExtractedLineItem, FieldKey, InvoiceData } from "@/lib/invoice";
 import { parseDecimal } from "@/lib/money";
 
 /** The review form keeps raw strings so half-typed numbers are not lost; it converts on validate and submit. */
@@ -20,7 +20,6 @@ export type FormValues = {
 
 export type ActiveTarget = { kind: "field"; key: FieldKey } | { kind: "line"; key: string } | null;
 
-export const TEXT_FIELDS = ["vendorName", "invoiceNumber", "vatId", "iban"] as const;
 export const NUMBER_FIELDS = ["subtotal", "tax", "total"] as const;
 
 let added = 0;
@@ -30,33 +29,45 @@ export function lineKey(): string {
   return `added-${added}`;
 }
 
-const show = (value: string | number | null) => (value === null ? "" : String(value));
+/** "1.459" could also be 1459, which the form refuses to guess; a fourth decimal says which one it is. */
+const number = (value: number | null) => {
+  if (value === null) return "";
+  const text = String(value);
+  return Number.isNaN(parseNumberInput(text)) ? `${text}0` : text;
+};
 /** Two decimals for display, unless the value carries more precision (unit prices like 0.125). */
 const money = (value: number | null) => {
   if (value === null) return "";
-  return Math.abs(value * 100 - Math.round(value * 100)) < 1e-9 ? value.toFixed(2) : String(value);
+  return Math.abs(value * 100 - Math.round(value * 100)) < 1e-9 ? value.toFixed(2) : number(value);
 };
+
+/** The extracted line a saved one came from. Data saved before lines recorded it is matched by position. */
+function sourceOf(data: InvoiceData, index: number, extracted: number): number | null {
+  const saved = data.lineItems[index]!.sourceIndex;
+  if (saved === undefined) return data.lineItems.length === extracted ? index : null;
+  return saved !== null && saved < extracted ? saved : null;
+}
 
 export function toFormValues(data: InvoiceData, extractedLines: ExtractedLineItem[]): FormValues {
   return {
     documentType: data.documentType,
     fields: {
-      vendorName: show(data.vendorName),
-      invoiceNumber: show(data.invoiceNumber),
-      issueDate: show(data.issueDate),
-      dueDate: show(data.dueDate),
-      currency: show(data.currency),
+      vendorName: data.vendorName ?? "",
+      invoiceNumber: data.invoiceNumber ?? "",
+      issueDate: data.issueDate ?? "",
+      dueDate: data.dueDate ?? "",
+      currency: data.currency ?? "",
       subtotal: money(data.subtotal),
       tax: money(data.tax),
       total: money(data.total),
-      vatId: show(data.vatId),
-      iban: show(data.iban),
+      vatId: data.vatId ?? "",
+      iban: data.iban ?? "",
     },
     lines: data.lineItems.map((item, index) => ({
       key: `line-${index}`,
-      sourceIndex: index < extractedLines.length ? index : null,
+      sourceIndex: sourceOf(data, index, extractedLines.length),
       description: item.description,
-      quantity: show(item.quantity),
+      quantity: number(item.quantity),
       unitPrice: money(item.unitPrice),
       amount: money(item.amount),
     })),
@@ -116,6 +127,7 @@ export function toInvoiceData(form: FormValues): InvoiceData {
       quantity: parseNumberInput(l.quantity),
       unitPrice: parseNumberInput(l.unitPrice),
       amount: parseNumberInput(l.amount),
+      sourceIndex: l.sourceIndex,
     })),
   };
 }
@@ -137,5 +149,3 @@ export function invalidNumbers(form: FormValues): string[] {
   });
   return problems;
 }
-
-export type SourceMap = { fields: Partial<Record<FieldKey, FieldSource>>; lines: Record<number, FieldSource> };

@@ -1,6 +1,6 @@
 import { and, count, eq, gte, lt, sum } from "drizzle-orm";
 import { PLANS, type PlanId } from "@/lib/plans";
-import { db } from "@/server/db";
+import { type Db, db } from "@/server/db";
 import { subscriptions, usageRecords } from "@/server/db/schema";
 import { newId } from "@/server/security/ids";
 
@@ -53,8 +53,12 @@ export type Usage = {
   periodEnd: Date;
 };
 
-async function pagesUsed(organizationId: string, start: Date, end: Date): Promise<number> {
-  const [row] = await db()
+/** Reads without yielding, so a transaction can check the quota and write in one step. */
+function readUsage(conn: Pick<Db, "select">, organizationId: string, now: Date): Usage {
+  const sub = conn.select().from(subscriptions).where(eq(subscriptions.organizationId, organizationId)).get() ?? null;
+  const plan = effectivePlan(sub, now);
+  const { start, end } = usagePeriod(sub, now);
+  const row = conn
     .select({ pages: sum(usageRecords.pages) })
     .from(usageRecords)
     .where(
@@ -63,37 +67,36 @@ async function pagesUsed(organizationId: string, start: Date, end: Date): Promis
         gte(usageRecords.createdAt, start),
         lt(usageRecords.createdAt, end),
       ),
-    );
-  return Number(row?.pages ?? 0);
-}
-
-export async function getUsage(organizationId: string, now = new Date()): Promise<Usage> {
-  const sub = await getSubscription(organizationId);
-  const plan = effectivePlan(sub, now);
-  const { start, end } = usagePeriod(sub, now);
-  const used = await pagesUsed(organizationId, start, end);
+    )
+    .get();
+  const used = Number(row?.pages ?? 0);
   const limit = PLANS[plan].pagesPerMonth;
   return { plan, used, limit, remaining: Math.max(0, limit - used), periodStart: start, periodEnd: end };
 }
 
+export async function getUsage(organizationId: string, now = new Date()): Promise<Usage> {
+  return readUsage(db(), organizationId, now);
+}
+
 export type Reservation = Usage & { recordId: string };
 
-/**
- * Checks the quota and records the pages in one step. The SQLite driver is synchronous,
- * so no I/O happens between the check and the insert in this single-process setup; on
- * Postgres wrap both in a transaction that locks the subscription row.
- */
+/** Checks the quota and records the pages in one transaction, so parallel uploads cannot share the last pages. */
 export async function reservePages(
   organizationId: string,
   documentId: string,
   pages: number,
   now = new Date(),
 ): Promise<Reservation> {
-  const usage = await getUsage(organizationId, now);
-  if (usage.used + pages > usage.limit) throw new QuotaExceededError(usage.used, usage.limit, pages);
   const recordId = newId("use");
-  await db().insert(usageRecords).values({ id: recordId, organizationId, documentId, pages, createdAt: now });
-  return { ...usage, used: usage.used + pages, remaining: usage.remaining - pages, recordId };
+  return db().transaction(
+    (tx) => {
+      const usage = readUsage(tx, organizationId, now);
+      if (usage.used + pages > usage.limit) throw new QuotaExceededError(usage.used, usage.limit, pages);
+      tx.insert(usageRecords).values({ id: recordId, organizationId, documentId, pages, createdAt: now }).run();
+      return { ...usage, used: usage.used + pages, remaining: usage.remaining - pages, recordId };
+    },
+    { behavior: "immediate" },
+  );
 }
 
 /** Gives back every page charged for a document, e.g. when its upload could not be stored. */

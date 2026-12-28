@@ -11,6 +11,7 @@ import { Meter } from "@/components/ui/progress";
 import { formatMoney } from "@/lib/money";
 import { PLANS } from "@/lib/plans";
 import { requireContext } from "@/server/auth/session";
+import { paidExtractionError } from "@/server/auth/verification";
 import { documentStats, listDocuments } from "@/server/documents/service";
 import { DemoGuide } from "@/components/app/demo-guide";
 import { FEATURED_SAMPLE } from "@/server/demo/workspace";
@@ -37,6 +38,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/app">)
   const featured = env().demoMode
     ? (await listDocuments(ctx.organization.id, { status: "needs_review", query: FEATURED_SAMPLE, limit: 1 })).rows[0]
     : undefined;
+  const unverified = paidExtractionError(ctx.user);
   const busy = counts.queued + counts.processing > 0;
 
   const tiles = [
@@ -85,8 +87,9 @@ export default async function DashboardPage({ searchParams }: PageProps<"/app">)
           <div className="p-5">
             <UploadDropzone
               maxMb={Math.round(env().limits.maxUploadBytes / 1024 / 1024)}
-              disabled={usage.remaining === 0}
+              disabled={usage.remaining === 0 || unverified !== null}
             />
+            {unverified ? <p className="mt-2 text-sm text-warn">{unverified}</p> : null}
             {usage.remaining === 0 ? (
               <p className="mt-2 text-sm text-bad">
                 You have used every page in this period.{" "}
@@ -116,7 +119,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/app">)
               </Link>
             </div>
           </Card>
-          {stats.total === 0 ? (
+          {stats.total === 0 && !unverified ? (
             <Card className="border-brand/30 bg-brand-soft/40">
               <div className="p-5">
                 <Sparkles className="h-5 w-5 text-brand" aria-hidden="true" />

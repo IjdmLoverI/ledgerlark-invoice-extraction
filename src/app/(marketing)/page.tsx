@@ -90,7 +90,7 @@ const FAQ = [
   },
   {
     q: "Can it read handwriting?",
-    a: "Printed invoices and receipts work best. Handwritten notes are often missed by OCR; those documents land in review with low confidence instead of being silently wrong.",
+    a: "Printed invoices and receipts work best. Handwritten notes are often missed by OCR, so compare such documents with the page before approving them.",
   },
   {
     q: "Is this a real service?",

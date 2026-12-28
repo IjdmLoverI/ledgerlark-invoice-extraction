@@ -85,7 +85,10 @@ export function validateInvoice(data: InvoiceData, now: Date = new Date()): Vali
   const net = data.subtotal ?? (data.total != null && data.tax != null ? sumMoney([data.total, -data.tax]) : null);
   if (amounts.length > 0 && net != null) {
     const sum = sumMoney(amounts);
-    if (Math.abs(toCents(sum) - toCents(net)) > sumTolerance(amounts.length)) {
+    const matches = (value: number | null) =>
+      value != null && Math.abs(toCents(sum) - toCents(value)) <= sumTolerance(amounts.length);
+    // Shop receipts usually print prices with tax included, so their lines add up to the total.
+    if (!matches(net) && !(isReceipt && matches(data.total))) {
       add({
         code: "line_items_sum",
         severity: "error",

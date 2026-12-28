@@ -140,7 +140,7 @@ async function toXlsx(docs: DocumentRow[]): Promise<Buffer> {
   workbook.creator = "Ledgerlark";
   workbook.created = new Date();
 
-  const addSheet = (name: string, header: readonly string[], rows: Cell[][], moneyColumns: string[]) => {
+  const addSheet = (name: string, header: readonly string[], rows: Cell[][], formats: Record<string, string>) => {
     const sheet = workbook.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
     sheet.columns = header.map((key) => ({
       header: heading(key),
@@ -150,12 +150,14 @@ async function toXlsx(docs: DocumentRow[]): Promise<Buffer> {
     for (const row of rows) sheet.addRow(row.map((value, i) => xlsxCell(header[i]!, value)));
     sheet.getRow(1).font = { bold: true };
     sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: header.length } };
-    for (const key of moneyColumns) sheet.getColumn(key).numFmt = "#,##0.00";
+    for (const [key, format] of Object.entries(formats)) sheet.getColumn(key).numFmt = format;
     for (const key of header) if (XLSX_DATES.has(key)) sheet.getColumn(key).numFmt = "yyyy-mm-dd";
   };
 
-  addSheet("Documents", DOCUMENT_COLUMNS, docs.map(documentRow), ["subtotal", "tax", "total"]);
-  addSheet("Line items", LINE_COLUMNS, docs.flatMap(lineRows), ["unit_price", "amount"]);
+  const money = "#,##0.00";
+  addSheet("Documents", DOCUMENT_COLUMNS, docs.map(documentRow), { subtotal: money, tax: money, total: money });
+  // Unit prices can be fractions of a cent: fuel by the litre, translation by the word.
+  addSheet("Line items", LINE_COLUMNS, docs.flatMap(lineRows), { unit_price: "#,##0.00##", amount: money });
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 

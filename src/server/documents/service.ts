@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, like, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import { type InvoiceData, InvoiceDataSchema } from "@/lib/invoice";
 import { validateInvoice } from "@/lib/validation";
 import { toApiDocument } from "@/server/api/serialize";
@@ -100,6 +100,7 @@ export async function createDocument(input: CreateDocumentInput): Promise<Docume
     });
     return row!;
   } catch (error) {
+    await db().delete(documents).where(eq(documents.id, id));
     await releasePages(id);
     await removePrefix(documentPrefix(input.organizationId, id)).catch(() => undefined);
     throw error;
@@ -137,8 +138,15 @@ export async function listDocuments(
   if (status === "in_progress") conditions.push(inArray(documents.status, ["queued", "processing"]));
   else if (status !== "all") conditions.push(eq(documents.status, status));
   if (query?.trim()) {
-    const q = `%${query.trim().replace(/[%_]/g, "")}%`;
-    conditions.push(or(like(documents.filename, q), sql`${documents.data} LIKE ${q}`)!);
+    const q = `%${query.trim().replace(/[\\%_]/g, "\\$&")}%`;
+    const matches = (value: SQL) => sql`${value} LIKE ${q} ESCAPE '\\'`;
+    conditions.push(
+      or(
+        matches(sql`${documents.filename}`),
+        matches(sql`json_extract(${documents.data}, '$.vendorName')`),
+        matches(sql`json_extract(${documents.data}, '$.invoiceNumber')`),
+      )!,
+    );
   }
   if (cursor) {
     const anchor = decodeCursor(cursor);
@@ -158,6 +166,21 @@ export async function listDocuments(
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit);
   return { rows: page, hasMore, nextCursor: hasMore ? encodeCursor(page[page.length - 1]!) : null };
+}
+
+/** Every document of the workspace with this status, newest first, without what an export does not use. */
+export async function listAllDocuments(
+  organizationId: string,
+  status: NonNullable<ListOptions["status"]>,
+): Promise<DocumentRow[]> {
+  const all: DocumentRow[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await listDocuments(organizationId, { status, cursor, limit: 500 });
+    for (const row of page.rows) all.push({ ...row, extraction: null });
+    cursor = page.nextCursor;
+  } while (cursor);
+  return all;
 }
 
 export async function getDocumentsByIds(organizationId: string, ids: string[]): Promise<DocumentRow[]> {
@@ -187,9 +210,12 @@ function canonical(value: unknown): string {
   );
 }
 
+/** Whether the reviewed values are the same; where a line came from is not one of them. */
 function sameReview(stored: unknown, review: InvoiceData): boolean {
   const parsed = InvoiceDataSchema.safeParse(stored);
-  return parsed.success && canonical(parsed.data) === canonical(review);
+  const values = (data: InvoiceData) =>
+    canonical({ ...data, lineItems: data.lineItems.map((item) => ({ ...item, sourceIndex: undefined })) });
+  return parsed.success && values(parsed.data) === values(review);
 }
 
 /**
@@ -290,6 +316,7 @@ export async function reprocessDocument(organizationId: string, id: string): Pro
   }
 }
 
+/** Removes the document and its files; the database drops its layout and the webhook deliveries that carry its data. */
 export async function deleteDocument(organizationId: string, id: string): Promise<void> {
   const doc = await getDocument(organizationId, id);
   await db().delete(documents).where(eq(documents.id, doc.id));
@@ -298,11 +325,16 @@ export async function deleteDocument(organizationId: string, id: string): Promis
 
 export async function documentStats(organizationId: string) {
   const rows = await db()
-    .select({ status: documents.status })
+    .select({ status: documents.status, count: count() })
     .from(documents)
-    .where(eq(documents.organizationId, organizationId));
+    .where(eq(documents.organizationId, organizationId))
+    .groupBy(documents.status);
   const counts: Record<DocumentStatus, number> = { queued: 0, processing: 0, needs_review: 0, approved: 0, failed: 0 };
-  for (const r of rows) counts[r.status]++;
+  let total = 0;
+  for (const row of rows) {
+    counts[row.status] = row.count;
+    total += row.count;
+  }
   const usage = await getUsage(organizationId);
-  return { counts, total: rows.length, usage };
+  return { counts, total, usage };
 }

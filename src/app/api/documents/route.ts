@@ -5,6 +5,7 @@ import { apiError } from "@/server/api/errors";
 import { can } from "@/server/auth/permissions";
 import { getContext } from "@/server/auth/session";
 import { demoUploadLimit } from "@/server/auth/throttle";
+import { paidExtractionError } from "@/server/auth/verification";
 import { QuotaExceededError } from "@/server/billing/quota";
 import { createDocument } from "@/server/documents/service";
 import { env } from "@/server/env";
@@ -17,6 +18,8 @@ export async function POST(request: Request) {
   const ctx = await getContext();
   if (!ctx) return apiError(401, "unauthorized", "Sign in first.");
   if (!can(ctx.role, "documents.upload")) return apiError(403, "forbidden", "Your role cannot upload.");
+  const unverified = paidExtractionError(ctx.user);
+  if (unverified) return apiError(403, "email_unverified", unverified);
 
   let form: FormData | null;
   try {

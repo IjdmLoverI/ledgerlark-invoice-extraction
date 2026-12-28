@@ -7,9 +7,9 @@ import { redirect } from "next/navigation";
 import { auth } from "@/server/auth/auth";
 import { requirePermission, requireContext, switchOrganization } from "@/server/auth/session";
 import { clientAddress, throttleAuth, tooManyAttempts } from "@/server/auth/throttle";
-import { copyDemoSamples } from "@/server/demo/workspace";
+import { paidExtractionError } from "@/server/auth/verification";
+import { refillDemoWorkspace } from "@/server/demo/workspace";
 import { importSamples } from "@/server/documents/samples";
-import { documentStats } from "@/server/documents/service";
 import { env } from "@/server/env";
 
 export async function switchOrganizationAction(organizationId: string): Promise<void> {
@@ -20,10 +20,10 @@ export async function switchOrganizationAction(organizationId: string): Promise<
 
 export async function importSamplesAction(): Promise<void> {
   const ctx = await requirePermission("documents.upload");
+  if (paidExtractionError(ctx.user)) redirect("/app");
   if (env().demoMode) {
-    // Copies are cheap for the visitor but take disk space, so only an empty workspace gets one.
-    const { total } = await documentStats(ctx.organization.id);
-    if (total === 0) await copyDemoSamples(ctx.organization.id, ctx.user.id);
+    const wait = throttleAuth("demo-workspace", { address: clientAddress(await headers()) });
+    if (wait === 0) await refillDemoWorkspace(ctx.organization.id, ctx.user.id);
   } else await importSamples(ctx.organization.id, ctx.user.id);
   revalidatePath("/app", "layout");
   redirect("/app/documents");

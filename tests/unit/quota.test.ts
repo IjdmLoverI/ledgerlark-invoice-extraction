@@ -34,6 +34,15 @@ describe("quota", () => {
     await expect(reservePages(organizationId, "doc_d", 1, NOW)).rejects.toThrow(/only 0 of 50/);
   });
 
+  it("does not let parallel uploads share the last pages", async () => {
+    const { organizationId } = await createUserWithWorkspace();
+    const results = await Promise.allSettled(
+      ["doc_a", "doc_b", "doc_c"].map((id) => reservePages(organizationId, id, 40, NOW)),
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect((await getUsage(organizationId, NOW)).used).toBe(40);
+  });
+
   it("gives pages back for documents that could not be processed", async () => {
     const { organizationId } = await createUserWithWorkspace();
     await reservePages(organizationId, "doc_fail", 10, NOW);
