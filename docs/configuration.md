@@ -80,6 +80,6 @@ npm run debug:layout -- samples/cafe-lumen-receipt.pdf   # the lines and columns
 npm run screenshots      # regenerates docs/screenshots
 ```
 
-- **Unit:** validation, money and identifier parsing, layout and value location, the demo extractor on every sample (accuracy floor), quota, webhook signing, API-key hashing and rate limiting, Stripe event handling, the Claude and OpenAI extractors with the network mocked, exports, the queue, the URL policy, and SQLite/Postgres schema parity.
+- **Unit:** validation, money and identifier parsing, layout and value location, the demo extractor on every field of every sample, quota, webhook signing, API-key hashing and rate limiting, Stripe event handling, the Claude and OpenAI extractors with the network mocked, exports, the queue, the URL policy, and SQLite/Postgres schema parity.
 - **Integration:** the public API, webhook delivery with a failing then succeeding receiver, the Stripe webhook route, sign-up, sign-in and magic link, demo workspaces (private copies, clean-up, limits) and the health check, all on a temporary SQLite database.
 - **End to end:** sign up, upload, review with the keyboard, approve, CSV export; magic link; invitations; the simulated checkout and portal; API upload and a signed webhook; the public demo from landing page to Excel file, on a desktop and at 390 px; axe on the main pages.

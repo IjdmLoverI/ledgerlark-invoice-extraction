@@ -65,7 +65,7 @@ A small durable queue in the `jobs` table: atomic claim (`UPDATE … WHERE id IN
 
 ## Accuracy
 
-`npm run accuracy` runs the full pipeline over `samples/` and compares every field and line-item column with the ground-truth JSON next to each file. On the 12 bundled samples (7 PDFs, 4 PNGs, 1 rotated, noisy JPG scan) the demo extractor scores 100% of 348 fields locally. `tests/unit/extractor-samples.test.ts` enforces a floor (all PDF fields exact, at least 95% overall, totals exact everywhere).
+`npm run accuracy` runs the full pipeline over `samples/` and compares every field and line-item column with the ground-truth JSON next to each file. On the 12 bundled samples (7 PDFs, 4 PNGs, 1 rotated, noisy JPG scan) the demo extractor gets all 348 right. `tests/unit/extractor-samples.test.ts` requires exactly that and names every field that comes out wrong.
 
 When a document trips the rules, `npm run debug:layout -- <file>` prints the lines and column segments the extractor sees, with their positions and OCR confidence.
 

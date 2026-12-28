@@ -3,13 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { type AccuracyReport, evaluateSamples } from "@/server/pipeline/accuracy";
 import { terminateOcr } from "@/server/pipeline/text/ocr";
 
-/**
- * The demo extractor must keep handling the bundled samples. Floors sit a little under
- * the measured accuracy (see `npm run accuracy`) so OCR jitter does not flake the suite.
- */
-const ACCURACY_FLOOR = 0.95;
-const PDF_FLOOR = 1;
-
+/** Every field of every bundled sample must match its JSON, so a change that breaks one is named here. */
 const SAMPLES = path.resolve("samples");
 let report: AccuracyReport;
 
@@ -17,24 +11,25 @@ afterAll(async () => {
   await terminateOcr();
 });
 
+/** The wrong fields as "file field: read ≠ expected", so a failure says what broke. */
+const misses = (r: AccuracyReport) =>
+  r.samples.flatMap((s) =>
+    s.checks.filter((c) => !c.correct).map((c) => `${s.file} ${c.field}: ${String(c.actual)} ≠ ${String(c.expected)}`),
+  );
+
 describe("demo extractor on the bundled samples", () => {
   it("reads every text-layer PDF exactly", async () => {
     const pdfs = await evaluateSamples(SAMPLES, undefined, (f) => f.endsWith(".pdf"));
-    expect(pdfs.samples.length).toBeGreaterThanOrEqual(7);
-    const misses = pdfs.samples.flatMap((s) =>
-      s.checks
-        .filter((c) => !c.correct)
-        .map((c) => `${s.file} ${c.field}: ${String(c.actual)} ≠ ${String(c.expected)}`),
-    );
-    expect(misses).toEqual([]);
-    expect(pdfs.accuracy).toBeGreaterThanOrEqual(PDF_FLOOR);
+    expect(pdfs.samples).toHaveLength(7);
+    expect(misses(pdfs)).toEqual([]);
   });
 
-  it("keeps field-level accuracy above the floor across PDFs, images and the skewed scan", async () => {
+  it("reads every field of all twelve samples, images and the skewed scan included", async () => {
     report = await evaluateSamples(SAMPLES);
-    expect(report.samples.length).toBeGreaterThanOrEqual(12);
-    expect(report.samples.some((s) => s.textSource === "ocr")).toBe(true);
-    expect(report.accuracy).toBeGreaterThanOrEqual(ACCURACY_FLOOR);
+    expect(report.samples).toHaveLength(12);
+    expect(report.samples.filter((s) => s.textSource === "ocr")).toHaveLength(5);
+    expect(misses(report)).toEqual([]);
+    expect(report.total).toBe(348); // the number in the README
   }, 240_000);
 
   it("gets the totals right on every sample", () => {
