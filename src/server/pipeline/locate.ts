@@ -25,12 +25,14 @@ function boxWithin(line: Line, value: string | number): FieldSource {
 
 /**
  * Turns the line ids a model cited into a box on the page. If the model cited
- * nothing usable, searches the layout for the value itself.
+ * nothing usable, searches the layout for the value itself, unless `searchPage` is off: a short
+ * code such as "EUR" is also part of "Europa".
  */
 export function locateValue(
   layout: DocumentLayout,
   lineIds: readonly number[],
   value: string | number,
+  { searchPage = true }: { searchPage?: boolean } = {},
 ): FieldSource | null {
   const cited = lineIds.map((id) => layout.lines[id]).filter((l): l is Line => l !== undefined && l.id >= 0);
   const containing = cited.filter(
@@ -45,6 +47,7 @@ export function locateValue(
     return { page, bbox: unionBBox(samePage.map((l) => l.bbox)) };
   }
 
+  if (!searchPage) return null;
   const found = layout.lines.find((l) => l.segments.some((s) => matchesValue(s.text, value)));
   return found ? boxWithin(found, value) : null;
 }

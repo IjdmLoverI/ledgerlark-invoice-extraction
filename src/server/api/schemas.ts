@@ -6,7 +6,11 @@ const fieldValue = <T extends z.ZodType>(value: T) =>
   z
     .object({
       value: value.nullable(),
-      confidence: z.number().min(0).max(1).meta({ description: "Extractor confidence from 0 to 1." }),
+      confidence: z
+        .number()
+        .min(0)
+        .max(1)
+        .meta({ description: "The extractor's own estimate from 0 to 1, not a measured probability." }),
     })
     .meta({ description: "A value as the extractor read it." });
 

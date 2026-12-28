@@ -29,9 +29,6 @@ export const FIELD_KEYS = [
 ] as const;
 export type FieldKey = (typeof FIELD_KEYS)[number];
 
-export const MONEY_FIELDS = ["subtotal", "tax", "total"] as const satisfies readonly FieldKey[];
-export const DATE_FIELDS = ["issueDate", "dueDate"] as const satisfies readonly FieldKey[];
-
 export const FIELD_LABELS: Record<FieldKey, string> = {
   vendorName: "Vendor",
   invoiceNumber: "Invoice number",
@@ -46,7 +43,7 @@ export const FIELD_LABELS: Record<FieldKey, string> = {
 };
 
 /** snake_case names used by the public API, exports and the LLM schema. */
-export const FIELD_API_NAMES: Record<FieldKey, string> = {
+export const FIELD_API_NAMES = {
   vendorName: "vendor_name",
   invoiceNumber: "invoice_number",
   issueDate: "issue_date",
@@ -57,16 +54,23 @@ export const FIELD_API_NAMES: Record<FieldKey, string> = {
   total: "total",
   vatId: "vat_id",
   iban: "iban",
-};
+} as const satisfies Record<FieldKey, string>;
 
 export const DOCUMENT_TYPES = ["invoice", "receipt", "other"] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
+/** Every webhook delivery and export carries a copy of the reviewed data, so its size is bounded. */
+export const MAX_TEXT_LENGTH = 500;
+export const MAX_LINE_ITEMS = 500;
+const shortText = z.string().max(MAX_TEXT_LENGTH, `Use up to ${MAX_TEXT_LENGTH} characters`);
+
 export const LineItemSchema = z.object({
-  description: z.string(),
+  description: shortText,
   quantity: z.number().nullable(),
   unitPrice: z.number().nullable(),
   amount: z.number().nullable(),
+  /** The extracted line this one came from; null for a line a reviewer added, absent before the first save. */
+  sourceIndex: z.number().int().min(0).nullable().optional(),
 });
 export type LineItem = z.infer<typeof LineItemSchema>;
 
@@ -78,8 +82,8 @@ const isoDate = z
 /** The reviewable data of one document: what a person edits and approves. */
 export const InvoiceDataSchema = z.object({
   documentType: z.enum(DOCUMENT_TYPES),
-  vendorName: z.string().nullable(),
-  invoiceNumber: z.string().nullable(),
+  vendorName: shortText.nullable(),
+  invoiceNumber: shortText.nullable(),
   issueDate: isoDate,
   dueDate: isoDate,
   currency: z
@@ -89,9 +93,9 @@ export const InvoiceDataSchema = z.object({
   subtotal: z.number().nullable(),
   tax: z.number().nullable(),
   total: z.number().nullable(),
-  vatId: z.string().nullable(),
-  iban: z.string().nullable(),
-  lineItems: z.array(LineItemSchema),
+  vatId: shortText.nullable(),
+  iban: shortText.nullable(),
+  lineItems: z.array(LineItemSchema).max(MAX_LINE_ITEMS, `A document can have up to ${MAX_LINE_ITEMS} line items`),
 });
 export type InvoiceData = z.infer<typeof InvoiceDataSchema>;
 
@@ -111,6 +115,9 @@ export type ExtractedLineItem = z.infer<typeof ExtractedLineItemSchema>;
 export const EXTRACTOR_IDS = ["demo", "anthropic", "openai"] as const;
 export type ExtractorId = (typeof EXTRACTOR_IDS)[number];
 
+export const TokenUsageSchema = z.object({ inputTokens: z.number(), outputTokens: z.number() });
+export type TokenUsage = z.infer<typeof TokenUsageSchema>;
+
 export const ExtractionSchema = z.object({
   documentType: z.enum(DOCUMENT_TYPES),
   fields: z.record(z.enum(FIELD_KEYS), ExtractedFieldSchema),
@@ -121,7 +128,10 @@ export const ExtractionSchema = z.object({
     model: z.string().nullable(),
   }),
   textSource: z.enum(["pdf-text", "ocr"]),
+  /** Time the extractor took, reading the text excluded. */
   durationMs: z.number(),
+  /** Tokens a model provider billed for this result. */
+  usage: TokenUsageSchema.optional(),
 });
 export type Extraction = z.infer<typeof ExtractionSchema>;
 

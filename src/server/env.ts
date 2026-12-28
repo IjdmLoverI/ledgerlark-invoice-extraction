@@ -31,10 +31,13 @@ function schema(isProd: boolean) {
     ANTHROPIC_API_KEY: z.string().optional(),
     LLM_MODEL: z.string().default("claude-opus-5-5"),
     LLM_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
+    LLM_PRICE_INPUT: z.coerce.number().positive().optional(),
+    LLM_PRICE_OUTPUT: z.coerce.number().positive().optional(),
     OPENAI_API_KEY: z.string().optional(),
     OPENAI_MODEL: z.string().default("gpt-5.5"),
 
     BILLING_PROVIDER: z.enum(["fake", "stripe"]).default("fake"),
+    ALLOW_FAKE_BILLING: bool(false),
     STRIPE_SECRET_KEY: z.string().optional(),
     STRIPE_WEBHOOK_SECRET: z.string().optional(),
     STRIPE_PRICE_PRO: z.string().optional(),
@@ -92,6 +95,12 @@ function readEnv() {
         : raw.OPENAI_API_KEY
           ? "openai"
           : "demo";
+  if (isProd && !building && extractor !== "demo" && raw.BILLING_PROVIDER === "fake" && !raw.ALLOW_FAKE_BILLING) {
+    throw new Error(
+      "BILLING_PROVIDER=fake gives every user a free paid plan, and extraction runs on your API key. " +
+        "Set up Stripe, or set ALLOW_FAKE_BILLING=true if only people you trust can sign up.",
+    );
+  }
 
   if (raw.BILLING_PROVIDER === "stripe") {
     for (const name of [
@@ -130,6 +139,9 @@ function readEnv() {
     extractor,
     anthropic: { apiKey: raw.ANTHROPIC_API_KEY, model: raw.LLM_MODEL, effort: raw.LLM_EFFORT },
     openai: { apiKey: raw.OPENAI_API_KEY, model: raw.OPENAI_MODEL },
+    /** USD per million tokens of the configured model. No prices are built in, because they change. */
+    llmPrices:
+      raw.LLM_PRICE_INPUT && raw.LLM_PRICE_OUTPUT ? { input: raw.LLM_PRICE_INPUT, output: raw.LLM_PRICE_OUTPUT } : null,
     billing: {
       provider: raw.BILLING_PROVIDER,
       stripeSecretKey: raw.STRIPE_SECRET_KEY,

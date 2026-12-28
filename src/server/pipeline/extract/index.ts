@@ -23,7 +23,11 @@ export function getExtractor(id: ExtractorId = env().extractor): Extractor {
         effort: config.anthropic.effort,
       });
     case "openai":
-      return createOpenAIExtractor({ apiKey: config.openai.apiKey, model: config.openai.model });
+      return createOpenAIExtractor({
+        apiKey: config.openai.apiKey,
+        model: config.openai.model,
+        effort: config.anthropic.effort,
+      });
     case "demo":
       return demoExtractor;
   }

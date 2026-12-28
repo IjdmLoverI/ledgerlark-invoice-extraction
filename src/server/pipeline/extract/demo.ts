@@ -415,14 +415,13 @@ export function extractWithRules(layout: DocumentLayout): ExtractorOutput {
 
   let issueDate = findLabeled(lines, LABELS.issueDate, parseDateWith);
   if (!issueDate) {
-    const line = lines.find((l) => parseDateWith(l.text) !== null);
-    if (line) {
-      const segment = line.segments.find((s) => parseDateWith(s.text) !== null) ?? line.segments[0]!;
-      issueDate = {
-        value: parseDateWith(segment.text)!,
-        confidence: 0.74 * segment.confidence,
-        source: source(line, segment.bbox),
-      };
+    for (const line of lines) {
+      const value = parseDateWith(line.text);
+      if (value === null) continue;
+      // The date may be split over two columns; then the whole line is its place.
+      const at = line.segments.find((s) => parseDateWith(s.text) !== null) ?? line;
+      issueDate = { value, confidence: 0.74 * at.confidence, source: source(line, at.bbox) };
+      break;
     }
   }
   const dueDate = findLabeled(lines, LABELS.dueDate, parseDateWith);
@@ -480,25 +479,19 @@ export function extractWithRules(layout: DocumentLayout): ExtractorOutput {
     if (derived >= 0) fields.tax = { value: derived, confidence: 0.6, source: null };
   }
 
-  // Arithmetic that checks out is strong evidence the numbers were read correctly.
-  const sub = fields.subtotal.value;
-  const tax = fields.tax.value;
-  const tot = fields.total.value;
-  const totalsAgree =
-    typeof sub === "number" &&
-    typeof tot === "number" &&
-    toCents(sub + (typeof tax === "number" ? tax : 0)) === toCents(tot);
-  if (totalsAgree) {
-    const read: [FieldKey, TotalsLine | null | undefined][] = [
+  // Printed numbers that add up were probably read correctly. The derived ones above add up by construction,
+  // also when a line was missed, so they prove nothing.
+  if (subtotal && taxSum !== null && total && toCents(subtotal.amount + taxSum) === toCents(total.amount)) {
+    const printed: [FieldKey, TotalsLine][] = [
       ["subtotal", subtotal],
-      ["tax", taxes[0]],
+      ["tax", taxes[0]!],
       ["total", total],
     ];
-    for (const [key, line] of read) {
-      if (line) fields[key].confidence = round(Math.max(fields[key].confidence, 0.97 * line.segment.confidence));
+    for (const [key, line] of printed) {
+      fields[key].confidence = round(Math.max(fields[key].confidence, 0.97 * line.segment.confidence));
     }
   }
-  const itemsAgree = itemsSum !== null && typeof sub === "number" && toCents(itemsSum) === toCents(sub);
+  const itemsAgree = itemsSum !== null && subtotal !== null && toCents(itemsSum) === toCents(subtotal.amount);
   const items = lineItems.map(({ ocr, ...item }) => ({
     ...item,
     confidence: round(itemsAgree ? Math.max(item.confidence, 0.95 * ocr) : item.confidence),

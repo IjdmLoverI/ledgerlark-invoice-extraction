@@ -11,6 +11,9 @@ const KEYS = [
   "BILLING_PROVIDER",
   "FAKE_STRIPE_WEBHOOK_SECRET",
   "DEMO_MODE",
+  "EXTRACTOR",
+  "ANTHROPIC_API_KEY",
+  "ALLOW_FAKE_BILLING",
 ] as const;
 const SECRET = "a-real-deployment-secret-of-at-least-32-characters";
 
@@ -63,6 +66,21 @@ describe("production configuration", () => {
       DEV_MAILBOX_PUBLIC: "true",
     });
     expect(env().devMailboxEnabled).toBe(true);
+  });
+
+  it("refuses to give away paid plans on a server that pays for a model", () => {
+    const paid = {
+      NODE_ENV: "production",
+      APP_URL: "https://ledgerlark.example",
+      BETTER_AUTH_SECRET: SECRET,
+      ANTHROPIC_API_KEY: "test-key-never-used",
+    };
+    setEnv(paid);
+    expect(() => env()).toThrow(/ALLOW_FAKE_BILLING/);
+    setEnv({ ...paid, ALLOW_FAKE_BILLING: "true" });
+    expect(env().extractor).toBe("anthropic");
+    setEnv({ ...paid, DEMO_MODE: "true" });
+    expect(env().extractor).toBe("demo");
   });
 
   it("starts a demo without a secret, on a random one that every server bundle shares", () => {

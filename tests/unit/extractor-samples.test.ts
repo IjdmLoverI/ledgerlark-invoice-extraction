@@ -29,7 +29,7 @@ describe("demo extractor on the bundled samples", () => {
     expect(report.samples).toHaveLength(12);
     expect(report.samples.filter((s) => s.textSource === "ocr")).toHaveLength(5);
     expect(misses(report)).toEqual([]);
-    expect(report.total).toBe(348); // the number in the README
+    expect(report.total).toBe(360); // the number in the README
   }, 240_000);
 
   it("gets the totals right on every sample", () => {
