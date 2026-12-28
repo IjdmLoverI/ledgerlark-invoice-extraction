@@ -27,7 +27,7 @@ Port taken? Set another one: `LEDGERLARK_PORT=3321 docker compose up`. Remove ev
 ## What it does
 
 - **Reads** PDF, PNG and JPG. Text comes from the PDF itself or from OCR on the server, which also straightens crooked scans.
-- **Extracts** vendor, number, dates, currency, subtotal, tax, total, VAT ID, IBAN and line items, each with a confidence and its place on the page.
+- **Extracts** vendor, number, dates, currency, subtotal, tax, total, VAT ID, IBAN and line items, each with a confidence and its place on the page. A subtotal or tax that is calculated, not printed, has no place.
 - **Checks** the sums, the tax rate, the dates, the IBAN and the VAT ID, and points to the field that is wrong.
 - **Review screen** made for the keyboard, with uncertain values flagged and edits marked.
 - **Exports** to Excel, CSV or JSON, for one document, a selection or everything approved.
