@@ -63,7 +63,7 @@ One Next.js app with a queue inside it; no other services. More: [architecture a
 
 ## Tests
 
-292 unit and integration tests cover the extraction of every sample, the checks, exports, quotas, billing events, the API and the demo's limits. 13 browser tests go through the product as a user does, on a desktop and at phone width, and check accessibility. `npm run accuracy` scores an extractor by field and by confidence, with its time and tokens. The rules get all 360 fields of the bundled samples right; they were tuned on them, so read that as a regression check and not as accuracy on your documents.
+300 unit and integration tests cover the extraction of every sample, the checks, exports, quotas, billing events, the API and the demo's limits. 13 browser tests go through the product as a user does, on a desktop and at phone width, and check accessibility. `npm run accuracy` scores an extractor by field and by confidence, with its time and tokens. The rules get all 360 fields of the bundled samples right; they were tuned on them, so read that as a regression check and not as accuracy on your documents. With a real model instead of the rules, Claude Opus 5.5 and Sonnet 5.6 get all 360 right and Haiku 5.5 gets 359, for $0.001 to $0.03 per document: [numbers and limits](docs/extraction.md#claude-on-the-same-samples).
 
 CI runs lint, types and all tests on every pull request, then builds the Docker demo and tests that too. Commands: [configuration](docs/configuration.md#tests-and-tools).
 
@@ -71,8 +71,8 @@ CI runs lint, types and all tests on every pull request, then builds the Docker 
 
 - OCR reads English and works best on printed text. Handwriting is often missed.
 - One process with SQLite and local files. For several servers it needs Postgres, shared storage and a shared rate limiter; the Postgres schema is ready, the switch is described but not made.
-- A model reads the text that the PDF or OCR gives, not the page image. No model has been scored on the samples yet, and the confidence it reports is its own estimate.
-- The Claude, OpenAI and Stripe code is tested without a network, not against live accounts. Sending email through Resend has no test.
+- A model reads the text that the PDF or OCR gives, not the page image. The confidence it reports is its own estimate.
+- Claude has been run on the 12 samples only. The OpenAI and Stripe code is tested without a network, not against live accounts. Sending email through Resend has no test.
 
 ## License
 

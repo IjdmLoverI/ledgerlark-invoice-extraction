@@ -19,6 +19,7 @@ import {
   parseMoney,
   parseNumber,
 } from "./parse";
+import { completeLine } from "./complete-line";
 import type { ExtractorOutput } from "./types";
 
 type Candidate<T> = { value: T; confidence: number; source: FieldSource | null };
@@ -253,14 +254,7 @@ function parseItemRow(line: Line, columns: ColumnMap | null): ParsedItem | null 
   } else if (numeric.length === 1) {
     [quantity, qtyText] = [numeric[0]!.value, numeric[0]!.segment.text];
   }
-  if (quantity === null && unitPrice === null) {
-    quantity = 1;
-    unitPrice = amount;
-  } else if (quantity !== null && unitPrice === null && quantity !== 0) {
-    unitPrice = Math.round((amount / quantity) * 100) / 100;
-  } else if (quantity === null && unitPrice !== null && unitPrice !== 0) {
-    quantity = Math.round((amount / unitPrice) * 100) / 100;
-  }
+  ({ quantity, unitPrice } = completeLine({ quantity, unitPrice, amount }));
 
   const matches = (q: number, u: number) => Math.abs(toCents(q * u) - toCents(amount)) <= 1;
   let consistent = quantity !== null && unitPrice !== null && matches(quantity, unitPrice);

@@ -9,6 +9,7 @@ import {
 } from "@/lib/invoice";
 import type { DocumentLayout } from "@/lib/layout";
 import { locateValue } from "../locate";
+import { completeLine } from "./complete-line";
 import { type ExtractorOutput, PermanentExtractionError } from "./types";
 
 const lineIds = z
@@ -134,9 +135,7 @@ export function fromLlmExtraction(output: LlmExtraction, layout: DocumentLayout,
     fields,
     lineItems: output.line_items.map((item) => ({
       description: item.description.trim(),
-      quantity: item.quantity,
-      unitPrice: item.unit_price,
-      amount: item.amount,
+      ...completeLine({ quantity: item.quantity, unitPrice: item.unit_price, amount: item.amount }),
       confidence: clamp(item.confidence),
       source: locateValue(layout, item.line_ids, item.description),
     })),
